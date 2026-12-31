@@ -36,6 +36,7 @@ add_custom_target(generate_embedded_shaders DEPENDS "${EMBEDDED_SHADERS_HPP}")
 if(ANDROID)
     add_library(InfinityGFX SHARED
         src/main.cpp
+        src/core/config.cpp
     )
     set_target_properties(InfinityGFX PROPERTIES OUTPUT_NAME "InfinityGFX")
     add_dependencies(InfinityGFX generate_embedded_shaders)
@@ -92,7 +93,10 @@ int main() {
         list(APPEND IGFX_HOST_TEST_SOURCES "${IGFX_TEST_MAIN}")
     endif()
 
-    add_executable(infinitygfx_tests ${IGFX_HOST_TEST_SOURCES})
+    add_executable(infinitygfx_tests
+        ${IGFX_HOST_TEST_SOURCES}
+        src/core/config.cpp
+    )
     add_dependencies(infinitygfx_tests generate_embedded_shaders)
     target_include_directories(infinitygfx_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
