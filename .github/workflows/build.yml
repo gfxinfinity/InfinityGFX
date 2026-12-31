@@ -51,7 +51,9 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DINFINITYGFX_HOST_TESTS=OFF
+            -DINFINITYGFX_HOST_TESTS=OFF \
+            -DINFINITYGFX_IMGUI_DIR="${{ github.workspace }}/deps/imgui" \
+            -DINFINITYGFX_REQUIRE_IMGUI=ON
 
       - name: Build libInfinityGFX.so (arm64-v8a)
         run: cmake --build build-android -j"$(nproc)"

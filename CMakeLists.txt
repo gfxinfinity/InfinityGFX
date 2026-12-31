@@ -6,6 +6,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(INFINITYGFX_HOST_TESTS "Build host C++ unit tests" OFF)
+option(INFINITYGFX_REQUIRE_IMGUI "Fail configuration if Dear ImGui is not found" OFF)
+set(INFINITYGFX_IMGUI_DIR "" CACHE PATH "Path to Dear ImGui root directory")
+
+if(INFINITYGFX_IMGUI_DIR)
+    get_filename_component(IGFX_IMGUI_DIR "${INFINITYGFX_IMGUI_DIR}" ABSOLUTE
+                           BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui/imgui.h")
+    set(IGFX_IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui")
+else()
+    set(IGFX_IMGUI_DIR "")
+endif()
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
@@ -34,6 +45,32 @@ add_custom_command(
 add_custom_target(generate_embedded_shaders DEPENDS "${EMBEDDED_SHADERS_HPP}")
 
 if(ANDROID)
+    set(IGFX_IMGUI_SOURCES)
+    set(IGFX_IMGUI_FOUND FALSE)
+    if(IGFX_IMGUI_DIR AND
+       EXISTS "${IGFX_IMGUI_DIR}/imgui.h" AND
+       EXISTS "${IGFX_IMGUI_DIR}/imgui.cpp" AND
+       EXISTS "${IGFX_IMGUI_DIR}/imgui_draw.cpp" AND
+       EXISTS "${IGFX_IMGUI_DIR}/imgui_tables.cpp" AND
+       EXISTS "${IGFX_IMGUI_DIR}/imgui_widgets.cpp" AND
+       EXISTS "${IGFX_IMGUI_DIR}/backends/imgui_impl_opengl3.h" AND
+       EXISTS "${IGFX_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp")
+        set(IGFX_IMGUI_FOUND TRUE)
+        set(IGFX_IMGUI_SOURCES
+            "${IGFX_IMGUI_DIR}/imgui.cpp"
+            "${IGFX_IMGUI_DIR}/imgui_draw.cpp"
+            "${IGFX_IMGUI_DIR}/imgui_tables.cpp"
+            "${IGFX_IMGUI_DIR}/imgui_widgets.cpp"
+            "${IGFX_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
+        )
+        set_source_files_properties(${IGFX_IMGUI_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
+        message(STATUS "InfinityGFX: Building with Dear ImGui from ${IGFX_IMGUI_DIR}")
+    elseif(INFINITYGFX_REQUIRE_IMGUI)
+        message(FATAL_ERROR "Dear ImGui required but not found (INFINITYGFX_IMGUI_DIR='${INFINITYGFX_IMGUI_DIR}')")
+    else()
+        message(WARNING "InfinityGFX: Dear ImGui not found; building without ImGui menu (INFINITYGFX_HAS_IMGUI=0)")
+    endif()
+
     add_library(InfinityGFX SHARED
         src/main.cpp
         src/core/config.cpp
@@ -44,6 +81,8 @@ if(ANDROID)
         src/hooks/gl_hooks.cpp
         src/renderer/fbo_manager.cpp
         src/renderer/shader_manager.cpp
+        src/ui/menu.cpp
+        ${IGFX_IMGUI_SOURCES}
     )
     set_target_properties(InfinityGFX PROPERTIES OUTPUT_NAME "InfinityGFX")
     add_dependencies(InfinityGFX generate_embedded_shaders)
@@ -51,6 +90,13 @@ if(ANDROID)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/deps/aml"
     )
+    if(IGFX_IMGUI_FOUND)
+        target_include_directories(InfinityGFX PRIVATE
+            "${IGFX_IMGUI_DIR}"
+            "${IGFX_IMGUI_DIR}/backends"
+        )
+        target_compile_definitions(InfinityGFX PRIVATE INFINITYGFX_HAS_IMGUI=1)
+    endif()
     target_compile_options(InfinityGFX PRIVATE
         -Wall
         -Wextra
