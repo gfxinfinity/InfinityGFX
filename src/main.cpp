@@ -19,6 +19,8 @@
 #include "renderer/fbo_manager.hpp"
 #include "renderer/post_process.hpp"
 #include "renderer/shader_manager.hpp"
+#include "renderer/shadow_pass.hpp"
+#include "renderer/sky_clouds.hpp"
 #include "renderer/water_foliage.hpp"
 #include "ui/menu.hpp"
 
@@ -308,7 +310,10 @@ std::string g_external_shaders_dir;
 igfx::FBOManager g_fbo_mgr;
 igfx::ShaderManager g_shader_mgr;
 igfx::PostProcess g_post_process;
+igfx::ShadowPass g_shadow_pass;
+igfx::SkyCloudsPass g_sky_clouds;
 igfx::WaterFoliagePass g_water_foliage;
+float g_frame_index = 0.0f;
 igfx::MenuUI g_menu;
 PassthroughBlitter g_blitter;
 
@@ -513,6 +518,15 @@ void OnGrassScope(bool active) {
     g_water_foliage.ApplyGrassState(active, g_frame_state, cfg_copy);
 }
 
+void OnShadowPass(const std::function<void()>& render_casters) {
+    igfx::GraphicsConfig cfg_copy;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        cfg_copy = g_config;
+    }
+    g_shadow_pass.Render(g_fbo_mgr, g_frame_state, cfg_copy, render_casters);
+}
+
 void OnSceneEndBefore2D() {
     g_water_foliage.RestoreWaterTextureUnits();
     if (!g_scene_fbo_bound) {
@@ -556,6 +570,13 @@ void OnSceneEndBefore2D() {
             std::lock_guard<std::mutex> lock(g_config_mutex);
             cfg_copy = g_config;
         }
+        g_sky_clouds.RenderClouds(g_fbo_mgr, g_frame_state, cfg_copy, g_frame_index);
+        g_sky_clouds.RenderGodRays(g_fbo_mgr, g_frame_state, cfg_copy);
+        g_frame_index += 1.0f;
+        if (g_frame_index > 10000.0f) {
+            g_frame_index = 0.0f;
+        }
+        g_post_process.SetOptionalPasses(g_sky_clouds.CloudTexture(), g_sky_clouds.GodRayTexture());
         g_post_process.Render(g_fbo_mgr, g_frame_state, cfg_copy, vp_w, vp_h);
         return;
     }
@@ -699,6 +720,8 @@ ON_MOD_LOAD() {
             g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.c_str());
         }
         g_post_process.Init(g_shader_mgr);
+        g_shadow_pass.Init(g_shader_mgr);
+        g_sky_clouds.Init(g_shader_mgr);
         g_water_foliage.Init(g_shader_mgr);
         igfx::InstallGLHooks(aml_iface, OnBeforeSwap);
 
@@ -706,6 +729,7 @@ ON_MOD_LOAD() {
         bridge_cbs.on_scene_begin = OnSceneBegin;
         bridge_cbs.on_before_water = OnBeforeWater;
         bridge_cbs.on_scene_end_before_2d = OnSceneEndBefore2D;
+        bridge_cbs.on_shadow_pass = OnShadowPass;
         bridge_cbs.on_grass_scope = OnGrassScope;
         bridge_cbs.on_touch = OnTouch;
         igfx::InstallGameBridgeHooks(aml_iface, bridge_cbs);
@@ -717,6 +741,8 @@ ON_MOD_LOAD() {
 
 ON_MOD_UNLOAD() {
     g_water_foliage.Shutdown();
+    g_sky_clouds.Shutdown();
+    g_shadow_pass.Shutdown();
     g_post_process.Shutdown();
     g_menu.Shutdown();
     g_blitter.Destroy();

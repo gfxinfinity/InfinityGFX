@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 // Non-virtual header-only wrapper: libAML.so 1.2.4 Config is a concrete non-virtual class.
 class ConfigEntry {
