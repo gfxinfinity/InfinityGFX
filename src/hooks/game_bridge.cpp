@@ -22,8 +22,8 @@ constexpr int32_t kMaxVanillaPointLights = 32;
 
 // Sanity bounds for reading live runtime floats.
 constexpr float kMaxWorldCoord = 100000.0f;
-constexpr float kMinValidFarClip = 1.0f;
-constexpr float kMaxValidFarClip = 100000.0f;
+constexpr float kMinValidFarClip = 50.0f;
+constexpr float kMaxValidFarClip = 5000.0f;
 constexpr float kMaxValidLightRange = 5000.0f;
 constexpr uintptr_t kMinPlausiblePtr = 0x10000u;
 
@@ -74,9 +74,12 @@ struct CRGBARaw {
     uint8_t a;
 };
 
-// Assumed GTA: SA CTimeCycle::m_VectorToSun layout: array of CVector (12 bytes each).
-// Note: m_CurrentStoredValue is not in the verified Task 7 symbol list, so index 0
-// is currently read and validated through SafeNormalizeSunDir.
+// CTimeCycle::m_VectorToSun (16 x CVector) and m_vecDirnLightToSun (1 x CVector).
+// Timecycle table entries are indexed by [hour_slot (0..7)][weather_slot (0..22)] -> 184 entries.
+constexpr int kTimeCycleNumHours = 8;
+constexpr int kTimeCycleNumWeathers = 23;
+constexpr int kTimeCycleTableSize = kTimeCycleNumHours * kTimeCycleNumWeathers;
+
 struct CVectorRaw {
     float x;
     float y;
@@ -85,20 +88,24 @@ struct CVectorRaw {
 
 struct DataSymbols {
     const uint8_t* the_camera = nullptr;                 // TheCamera
+    const CVectorRaw* vec_dirn_light_to_sun = nullptr;   // _ZN10CTimeCycle19m_vecDirnLightToSunE
     const CVectorRaw* vector_to_sun = nullptr;           // _ZN10CTimeCycle13m_VectorToSunE
-    const float* far_clip = nullptr;                     // _ZN10CTimeCycle10m_fFarClipE
-    const uint8_t* shadow_strength = nullptr;            // _ZN10CTimeCycle17m_nShadowStrengthE
-    const float* water_alpha = nullptr;                  // _ZN10CTimeCycle13m_fWaterAlphaE
-    const uint8_t* ambient_green_obj = nullptr;          // _ZN10CTimeCycle19m_nAmbientGreen_ObjE
+    const int32_t* current_stored_value = nullptr;       // _ZN10CTimeCycle20m_CurrentStoredValueE
+    const int16_t* far_clip = nullptr;                   // _ZN10CTimeCycle10m_fFarClipE (int16_t[8][23])
+    const uint8_t* shadow_strength = nullptr;            // _ZN10CTimeCycle17m_nShadowStrengthE (uint8_t[8][23])
+    const uint8_t* water_alpha = nullptr;                // _ZN10CTimeCycle13m_fWaterAlphaE (uint8_t[8][23])
+    const uint8_t* ambient_green_obj = nullptr;          // _ZN10CTimeCycle19m_nAmbientGreen_ObjE (uint8_t[8][23])
     const float* weather_wind = nullptr;                 // _ZN8CWeather4WindE
     const float* weather_underwaterness = nullptr;       // _ZN8CWeather14UnderWaternessE
     const float* weather_sun_glare = nullptr;            // _ZN8CWeather8SunGlareE
     const float* weather_foggyness_sf = nullptr;         // _ZN8CWeather12Foggyness_SFE
     const float* weather_heat_haze = nullptr;            // _ZN8CWeather8HeatHazeE
+    const int16_t* new_weather_type = nullptr;           // _ZN8CWeather14NewWeatherTypeE
     const CRGBARaw* clouds_colour_top = nullptr;         // _ZN7CClouds12ms_colourTopE
     const CRGBARaw* clouds_colour_bottom = nullptr;      // _ZN7CClouds15ms_colourBottomE
+    const uint8_t* clock_hours = nullptr;                // _ZN6CClock18ms_nGameClockHoursE
     const uint8_t* clock_minutes = nullptr;              // _ZN6CClock20ms_nGameClockMinutesE
-    const uint8_t* clock_seconds = nullptr;              // _ZN6CClock20ms_nGameClockSecondsE
+    const uint16_t* clock_seconds = nullptr;             // _ZN6CClock20ms_nGameClockSecondsE
     const CPointLightRaw* point_lights = nullptr;        // _ZN12CPointLights7aLightsE
     const int32_t* num_point_lights = nullptr;           // _ZN12CPointLights9NumLightsE
     int (*screen_get_width)() = nullptr;                 // _Z18OS_ScreenGetWidthv
@@ -125,10 +132,11 @@ DataSymbols g_data;
 HookStatus g_hooks;
 
 // Frame-local guards (render thread).
+// Start latched to true so Render2dStuff/RenderWater never fire before the first RenderScene.
 thread_local bool g_in_shadow_pass = false;
 thread_local int g_grass_draw_depth = 0;
-bool g_water_resolved_this_frame = false;
-bool g_scene_ended_this_frame = false;
+bool g_water_resolved_this_frame = true;
+bool g_scene_ended_this_frame = true;
 
 const std::chrono::steady_clock::time_point g_start_time = std::chrono::steady_clock::now();
 
@@ -602,7 +610,9 @@ bool InstallGameBridgeHooks(IAML* aml_iface, GameBridgeCallbacks cbs) {
 
     int data_hit = 0;
     data_hit += ResolveDataSymbol(aml_iface, "TheCamera", g_data.the_camera) ? 1 : 0;
+    data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle19m_vecDirnLightToSunE", g_data.vec_dirn_light_to_sun) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle13m_VectorToSunE", g_data.vector_to_sun) ? 1 : 0;
+    data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle20m_CurrentStoredValueE", g_data.current_stored_value) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle10m_fFarClipE", g_data.far_clip) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle17m_nShadowStrengthE", g_data.shadow_strength) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN10CTimeCycle13m_fWaterAlphaE", g_data.water_alpha) ? 1 : 0;
@@ -612,8 +622,10 @@ bool InstallGameBridgeHooks(IAML* aml_iface, GameBridgeCallbacks cbs) {
     data_hit += ResolveDataSymbol(aml_iface, "_ZN8CWeather8SunGlareE", g_data.weather_sun_glare) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN8CWeather12Foggyness_SFE", g_data.weather_foggyness_sf) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN8CWeather8HeatHazeE", g_data.weather_heat_haze) ? 1 : 0;
+    data_hit += ResolveDataSymbol(aml_iface, "_ZN8CWeather14NewWeatherTypeE", g_data.new_weather_type) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN7CClouds12ms_colourTopE", g_data.clouds_colour_top) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN7CClouds15ms_colourBottomE", g_data.clouds_colour_bottom) ? 1 : 0;
+    data_hit += ResolveDataSymbol(aml_iface, "_ZN6CClock18ms_nGameClockHoursE", g_data.clock_hours) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN6CClock20ms_nGameClockMinutesE", g_data.clock_minutes) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN6CClock20ms_nGameClockSecondsE", g_data.clock_seconds) ? 1 : 0;
     data_hit += ResolveDataSymbol(aml_iface, "_ZN12CPointLights7aLightsE", g_data.point_lights) ? 1 : 0;
@@ -622,7 +634,7 @@ bool InstallGameBridgeHooks(IAML* aml_iface, GameBridgeCallbacks cbs) {
     data_hit += ResolveDataSymbol(aml_iface, "_Z18OS_ScreenGetHeightv", g_data.screen_get_height) ? 1 : 0;
 
     if (logger) {
-        logger->Info("GameBridge: resolved %d/11 hooks and %d/19 data/helper symbols from %s",
+        logger->Info("GameBridge: resolved %d/11 hooks and %d/23 data/helper symbols from %s",
                      hooks_hit, data_hit, kGTASALibName);
     }
 
@@ -642,30 +654,60 @@ FrameState CaptureFrameState(const GraphicsConfig& cfg) {
 
     const bool has_cam = TryReadCameraPos(fs.cam_pos);
 
-    // Sun direction (always normalized & finite).
+    // Sun direction: prefer live CTimeCycle::m_vecDirnLightToSun, falling back to
+    // CTimeCycle::m_VectorToSun[m_CurrentStoredValue] (clamped [0, 15]).
+    auto is_valid_sun_vec = [](const CVectorRaw& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+               (static_cast<double>(v.x) * v.x +
+                static_cast<double>(v.y) * v.y +
+                static_cast<double>(v.z) * v.z) >= 1e-10;
+    };
     Vec3 raw_sun{};
-    if (g_data.vector_to_sun) {
-        raw_sun = {g_data.vector_to_sun[0].x,
-                   g_data.vector_to_sun[0].y,
-                   g_data.vector_to_sun[0].z};
+    if (g_data.vec_dirn_light_to_sun && is_valid_sun_vec(*g_data.vec_dirn_light_to_sun)) {
+        raw_sun = {g_data.vec_dirn_light_to_sun->x,
+                   g_data.vec_dirn_light_to_sun->y,
+                   g_data.vec_dirn_light_to_sun->z};
+    } else if (g_data.vector_to_sun) {
+        const int sun_idx = g_data.current_stored_value
+                                ? std::clamp<int>(static_cast<int>(*g_data.current_stored_value), 0, 15)
+                                : 0;
+        raw_sun = {g_data.vector_to_sun[sun_idx].x,
+                   g_data.vector_to_sun[sun_idx].y,
+                   g_data.vector_to_sun[sun_idx].z};
     }
     fs.sun_dir = SafeNormalizeSunDir(raw_sun);
 
-    // CTimeCycle scalars. Note: in GTA: SA, m_nShadowStrength and m_nAmbientGreen_Obj
-    // are byte fields (0..255); m_fFarClip and m_fWaterAlpha are floats (index 0 is
-    // safe whether the symbol is a scalar or a table head).
-    fs.far_clip = LoadClampedFloat(g_data.far_clip, 500.0f, kMinValidFarClip, kMaxValidFarClip);
+    // Live CTimeCycle table index: [hour_slot (0..7)][weather_slot (0..22)], bounded < 184.
+    const int clock_hour = g_data.clock_hours ? static_cast<int>(*g_data.clock_hours) : 0;
+    const int hour_slot = std::min<int>(clock_hour / 3, kTimeCycleNumHours - 1);
+    const int weather_slot = g_data.new_weather_type
+                                 ? std::clamp<int>(static_cast<int>(*g_data.new_weather_type),
+                                                   0,
+                                                   kTimeCycleNumWeathers - 1)
+                                 : 0;
+    const int table_idx = std::clamp<int>(
+        hour_slot * kTimeCycleNumWeathers + weather_slot, 0, kTimeCycleTableSize - 1);
+
+    // CTimeCycle tables: m_fFarClip is int16_t[8][23]; m_nShadowStrength, m_fWaterAlpha,
+    // and m_nAmbientGreen_Obj are uint8_t[8][23].
+    if (g_data.far_clip) {
+        fs.far_clip = std::clamp(
+            static_cast<float>(g_data.far_clip[table_idx]), kMinValidFarClip, kMaxValidFarClip);
+    }
     if (g_data.shadow_strength) {
         fs.shadow_strength = std::clamp(
-            static_cast<float>(*g_data.shadow_strength) / 255.0f, 0.0f, 1.0f);
+            static_cast<float>(g_data.shadow_strength[table_idx]) / 255.0f, 0.0f, 1.0f);
     }
-    fs.water_alpha = LoadClampedFloat(g_data.water_alpha, 1.0f, 0.0f, 1.0f);
+    if (g_data.water_alpha) {
+        fs.water_alpha = std::clamp(
+            static_cast<float>(g_data.water_alpha[table_idx]) / 255.0f, 0.0f, 1.0f);
+    }
 
     if (g_data.ambient_green_obj) {
         // Only m_nAmbientGreen_Obj is in the verified symbol list; use its normalized
         // luminance as neutral ambient until AmbientRed/AmbientBlue are verified.
         const float amb = std::clamp(
-            static_cast<float>(*g_data.ambient_green_obj) / 255.0f, 0.0f, 1.0f);
+            static_cast<float>(g_data.ambient_green_obj[table_idx]) / 255.0f, 0.0f, 1.0f);
         fs.ambient_color = {amb, amb, amb};
     }
 
@@ -694,10 +736,17 @@ FrameState CaptureFrameState(const GraphicsConfig& cfg) {
         fs.fog_color = LerpVec3(fs.sky_bottom, {0.72f, 0.78f, 0.86f}, 0.25f);
     }
 
-    // Clock (CClock bytes at consecutive addresses 0xbbbc1b / 0xbbbc1c -> uint8_t).
-    if (g_data.clock_minutes && g_data.clock_seconds) {
+    // Clock (CClock: uint8_t hours, uint8_t minutes, uint16_t seconds).
+    if (g_data.clock_hours && g_data.clock_minutes) {
+        const float hours = static_cast<float>(std::min<uint8_t>(*g_data.clock_hours, 23u));
         const float mins = static_cast<float>(std::min<uint8_t>(*g_data.clock_minutes, 59u));
-        const float secs = static_cast<float>(std::min<uint8_t>(*g_data.clock_seconds, 59u));
+        const float secs = g_data.clock_seconds
+                               ? static_cast<float>(std::min<uint16_t>(*g_data.clock_seconds, 59u))
+                               : 0.0f;
+        fs.clock_seconds = hours * 3600.0f + mins * 60.0f + secs;
+    } else if (g_data.clock_minutes && g_data.clock_seconds) {
+        const float mins = static_cast<float>(std::min<uint8_t>(*g_data.clock_minutes, 59u));
+        const float secs = static_cast<float>(std::min<uint16_t>(*g_data.clock_seconds, 59u));
         fs.clock_seconds = mins * 60.0f + secs;
     } else {
         fs.clock_seconds = static_cast<float>(GetMonotonicSeconds());
@@ -754,7 +803,8 @@ FrameState CaptureFrameState(const GraphicsConfig& cfg) {
             raw_lights, fs.cam_pos, static_cast<std::size_t>(cfg.max_point_lights));
     }
 
-    fs.valid = has_cam || g_data.vector_to_sun != nullptr || g_data.far_clip != nullptr;
+    fs.valid = has_cam || g_data.vec_dirn_light_to_sun != nullptr ||
+               g_data.vector_to_sun != nullptr || g_data.far_clip != nullptr;
     return fs;
 }
 

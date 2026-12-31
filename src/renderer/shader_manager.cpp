@@ -309,7 +309,14 @@ std::string ShaderManager::LoadShaderText(const char* rel_path) {
         return {};
     }
 
-    if (!external_shaders_dir_.empty() && !HasParentTraversal(rel_path)) {
+    if (HasParentTraversal(rel_path)) {
+        if (logger) {
+            logger->Warn("ShaderManager: rejected unsafe shader path '%s'", rel_path);
+        }
+        return {};
+    }
+
+    if (!external_shaders_dir_.empty()) {
         const std::string full_path = JoinPath(external_shaders_dir_, rel_path);
         std::ifstream file(full_path.c_str(), std::ios::in | std::ios::binary);
         if (file.is_open()) {
@@ -328,9 +335,6 @@ std::string ShaderManager::LoadShaderText(const char* rel_path) {
                 "ShaderManager: external shader '%s' missing; falling back to embedded '%s'",
                 full_path.c_str(), rel_path);
         }
-    } else if (HasParentTraversal(rel_path) && logger) {
-        logger->Warn("ShaderManager: rejected unsafe shader path '%s'", rel_path);
-        return {};
     } else if (logger) {
         logger->Warn("ShaderManager: no external shader dir configured; using embedded '%s'",
                      rel_path);
