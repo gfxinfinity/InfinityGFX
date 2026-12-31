@@ -412,3 +412,81 @@ IGFX_TEST(PatchNoVersionWithIfdefAndHelperFunction) {
     IGFX_EXPECT_TRUE(p_comment != std::string::npos);
     IGFX_EXPECT_TRUE(p_hook != std::string::npos && p_comment < p_hook);
 }
+
+IGFX_TEST(WaterAndFoliageHooksAreIsolatedByShaderKind) {
+    const char* world_vs =
+        "#version 100\n"
+        "uniform mat4 ProjMatrix;\n"
+        "attribute vec3 Position;\n"
+        "attribute vec2 TexCoord0;\n"
+        "varying vec2 Out_Tex0;\n"
+        "void main() {\n"
+        "    gl_Position = ProjMatrix * vec4(Position, 1.0);\n"
+        "    Out_Tex0 = TexCoord0;\n"
+        "}\n";
+    const char* world_fs =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "uniform sampler2D Sampler0;\n"
+        "varying vec2 Out_Tex0;\n"
+        "void main() {\n"
+        "    gl_FragColor = texture2D(Sampler0, Out_Tex0);\n"
+        "}\n";
+    const char* grass_fs =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "// Grass plant alpha\n"
+        "uniform sampler2D Sampler0;\n"
+        "varying vec2 Out_Tex0;\n"
+        "void main() {\n"
+        "    vec4 col = texture2D(Sampler0, Out_Tex0);\n"
+        "    if (col.a < 0.5) discard;\n"
+        "    gl_FragColor = col;\n"
+        "}\n";
+    const char* water_fs =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "uniform sampler2D Sampler0;\n"
+        "uniform vec4 u_waterParams;\n"
+        "varying vec2 Out_Tex0;\n"
+        "void main() {\n"
+        "    gl_FragColor = texture2D(Sampler0, Out_Tex0) * u_waterParams;\n"
+        "}\n";
+
+    igfx::PatchOptions opts;
+    opts.extra_fs_hook = "    // WORLD_LIGHT_HOOK";
+    opts.water_fs_hook = "    // WATER_SNIPPET_HOOK";
+    opts.foliage_vs_hook = "    // FOLIAGE_WIND_HOOK";
+
+    // World must NOT receive foliage sway or water hook.
+    const igfx::PatchResult world_res = igfx::PatchShaderSource(0, world_vs, world_fs, opts);
+    IGFX_EXPECT_TRUE(world_res.patched);
+    IGFX_EXPECT_EQ(static_cast<int>(world_res.kind), static_cast<int>(igfx::ShaderKind::World));
+    IGFX_EXPECT_TRUE(world_res.vs.find("FOLIAGE_WIND_HOOK") == std::string::npos);
+    IGFX_EXPECT_TRUE(world_res.fs.find("WATER_SNIPPET_HOOK") == std::string::npos);
+    IGFX_EXPECT_TRUE(world_res.fs.find("WORLD_LIGHT_HOOK") != std::string::npos);
+
+    // Foliage must receive foliage sway hook + foliage uniforms, and NOT water hook.
+    const igfx::PatchResult foliage_res =
+        igfx::PatchShaderSource(igfx::kIgfxFlagFoliage, world_vs, grass_fs, opts);
+    IGFX_EXPECT_TRUE(foliage_res.patched);
+    IGFX_EXPECT_EQ(static_cast<int>(foliage_res.kind), static_cast<int>(igfx::ShaderKind::Foliage));
+    IGFX_EXPECT_TRUE(foliage_res.vs.find("FOLIAGE_WIND_HOOK") != std::string::npos);
+    IGFX_EXPECT_TRUE(foliage_res.vs.find("uniform float u_igfxWindStrength;") != std::string::npos);
+    IGFX_EXPECT_TRUE(foliage_res.vs.find("uniform float u_igfxProximityBend;") != std::string::npos);
+    IGFX_EXPECT_TRUE(foliage_res.vs.find("#define IGFX_HAS_POSITION 1") != std::string::npos);
+    IGFX_EXPECT_TRUE(foliage_res.vs.find("#define IGFX_HAS_TEXCOORD0 1") != std::string::npos);
+    IGFX_EXPECT_TRUE(foliage_res.fs.find("WATER_SNIPPET_HOOK") == std::string::npos);
+
+    // Water must receive water hook + resolved copy uniforms, and NOT foliage/world hooks.
+    const igfx::PatchResult water_res = igfx::PatchShaderSource(0, world_vs, water_fs, opts);
+    IGFX_EXPECT_TRUE(water_res.patched);
+    IGFX_EXPECT_EQ(static_cast<int>(water_res.kind), static_cast<int>(igfx::ShaderKind::Water));
+    IGFX_EXPECT_TRUE(water_res.fs.find("WATER_SNIPPET_HOOK") != std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.fs.find("WORLD_LIGHT_HOOK") == std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.vs.find("FOLIAGE_WIND_HOOK") == std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.fs.find("uniform float u_igfxHasDepthCopy;") != std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.fs.find("uniform sampler2D u_igfxSceneColorCopy;") != std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.fs.find("uniform sampler2D u_igfxSceneDepthCopy;") != std::string::npos);
+    IGFX_EXPECT_TRUE(water_res.fs.find("#define IGFX_HAS_OUT_TEX0 1") != std::string::npos);
+}

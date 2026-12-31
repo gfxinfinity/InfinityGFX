@@ -185,6 +185,8 @@ uint64_t Fnv1a64Update(uint64_t hash, const void* data, std::size_t len) {
 std::string MakePatchCacheKey(uint32_t rq_flags,
                               const std::string& vs_hook,
                               const std::string& fs_hook,
+                              const std::string& water_fs_hook,
+                              const std::string& foliage_vs_hook,
                               const char* vs_src,
                               const char* fs_src) {
     const std::string vs(vs_src ? vs_src : "");
@@ -197,17 +199,26 @@ std::string MakePatchCacheKey(uint32_t rq_flags,
     h = Fnv1a64Update(h, "\x01", 1);
     h = Fnv1a64Update(h, fs_hook.data(), fs_hook.size());
     h = Fnv1a64Update(h, "\x02", 1);
-    h = Fnv1a64Update(h, vs.data(), vs.size());
+    h = Fnv1a64Update(h, water_fs_hook.data(), water_fs_hook.size());
     h = Fnv1a64Update(h, "\x03", 1);
+    h = Fnv1a64Update(h, foliage_vs_hook.data(), foliage_vs_hook.size());
+    h = Fnv1a64Update(h, "\x04", 1);
+    h = Fnv1a64Update(h, vs.data(), vs.size());
+    h = Fnv1a64Update(h, "\x05", 1);
     h = Fnv1a64Update(h, fs.data(), fs.size());
 
     std::string key;
-    key.reserve(20u + vs.size() + fs.size() + vs_hook.size() + fs_hook.size());
+    key.reserve(24u + vs.size() + fs.size() + vs_hook.size() + fs_hook.size() +
+                water_fs_hook.size() + foliage_vs_hook.size());
     key.append(reinterpret_cast<const char*>(&rq_flags), sizeof(rq_flags));
     key.append(reinterpret_cast<const char*>(&h), sizeof(h));
     key.append(vs_hook);
     key.push_back('\0');
     key.append(fs_hook);
+    key.push_back('\0');
+    key.append(water_fs_hook);
+    key.push_back('\0');
+    key.append(foliage_vs_hook);
     key.push_back('\0');
     key.append(vs);
     key.push_back('\0');
@@ -502,6 +513,12 @@ const ShaderManager::SharedUniformLocs& ShaderManager::GetUniformLocs(GLuint pro
     locs.foggyness_sf = glGetUniformLocation(program, "u_igfxFoggynessSF");
     locs.heat_haze = glGetUniformLocation(program, "u_igfxHeatHaze");
     locs.resolution = glGetUniformLocation(program, "u_igfxResolution");
+    locs.water_refraction = glGetUniformLocation(program, "u_igfxWaterRefraction");
+    locs.has_depth_copy = glGetUniformLocation(program, "u_igfxHasDepthCopy");
+    locs.scene_color_copy = glGetUniformLocation(program, "u_igfxSceneColorCopy");
+    locs.scene_depth_copy = glGetUniformLocation(program, "u_igfxSceneDepthCopy");
+    locs.wind_strength = glGetUniformLocation(program, "u_igfxWindStrength");
+    locs.proximity_bend = glGetUniformLocation(program, "u_igfxProximityBend");
 
     return uniform_locs_.emplace(program, locs).first->second;
 }
@@ -537,10 +554,7 @@ void ShaderManager::SetSharedUniforms(GLuint program,
         glUniform1f(u.time, fs.clock_seconds);
     }
     if (u.wind >= 0) {
-        const float wind_val = cfg.foliage_wind_enabled
-                                   ? (fs.wind * cfg.foliage_wind_strength)
-                                   : 0.0f;
-        glUniform1f(u.wind, wind_val);
+        glUniform1f(u.wind, fs.wind);
     }
     if (u.exposure >= 0) {
         glUniform1f(u.exposure, cfg.exposure);
@@ -586,6 +600,16 @@ void ShaderManager::SetSharedUniforms(GLuint program,
                     static_cast<float>(fs.screen_w),
                     static_cast<float>(fs.screen_h));
     }
+    if (u.water_refraction >= 0) {
+        glUniform1f(u.water_refraction, (cfg.water_enabled && cfg.water_refraction) ? 1.0f : 0.0f);
+    }
+    if (u.wind_strength >= 0) {
+        glUniform1f(u.wind_strength, cfg.foliage_wind_enabled ? cfg.foliage_wind_strength : 0.0f);
+    }
+    if (u.proximity_bend >= 0) {
+        glUniform1f(u.proximity_bend,
+                    (cfg.foliage_wind_enabled && cfg.foliage_proximity_bend) ? 1.0f : 0.0f);
+    }
 
     if (switched) {
         glUseProgram(static_cast<GLuint>(prev_program));
@@ -598,11 +622,22 @@ void ShaderManager::SetExtraHooks(const char* vs_hook, const char* fs_hook) {
     extra_fs_hook_ = fs_hook ? fs_hook : "";
 }
 
+void ShaderManager::SetWaterFoliageHooks(const char* water_fs_hook, const char* foliage_vs_hook) {
+    std::lock_guard<std::mutex> lock(patch_mutex_);
+    water_fs_hook_ = water_fs_hook ? water_fs_hook : "";
+    foliage_vs_hook_ = foliage_vs_hook ? foliage_vs_hook : "";
+}
+
 void ShaderManager::OnBuildSource(uint32_t rq_flags, const char** vs_src, const char** fs_src) {
     std::lock_guard<std::mutex> lock(patch_mutex_);
 
-    const std::string key =
-        MakePatchCacheKey(rq_flags, extra_vs_hook_, extra_fs_hook_, *vs_src, *fs_src);
+    const std::string key = MakePatchCacheKey(rq_flags,
+                                              extra_vs_hook_,
+                                              extra_fs_hook_,
+                                              water_fs_hook_,
+                                              foliage_vs_hook_,
+                                              *vs_src,
+                                              *fs_src);
     const auto cached = patched_cache_.find(key);
     if (cached != patched_cache_.end()) {
         *vs_src = cached->second.vs.c_str();
@@ -613,6 +648,8 @@ void ShaderManager::OnBuildSource(uint32_t rq_flags, const char** vs_src, const 
     PatchOptions opts;
     opts.extra_vs_hook = extra_vs_hook_.empty() ? nullptr : extra_vs_hook_.c_str();
     opts.extra_fs_hook = extra_fs_hook_.empty() ? nullptr : extra_fs_hook_.c_str();
+    opts.water_fs_hook = water_fs_hook_.empty() ? nullptr : water_fs_hook_.c_str();
+    opts.foliage_vs_hook = foliage_vs_hook_.empty() ? nullptr : foliage_vs_hook_.c_str();
 
     PatchResult res = PatchShaderSource(rq_flags, *vs_src, *fs_src, opts);
     if (!res.patched || res.vs.empty() || res.fs.empty()) {

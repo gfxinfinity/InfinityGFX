@@ -19,6 +19,7 @@
 #include "renderer/fbo_manager.hpp"
 #include "renderer/post_process.hpp"
 #include "renderer/shader_manager.hpp"
+#include "renderer/water_foliage.hpp"
 #include "ui/menu.hpp"
 
 #ifdef __ANDROID__
@@ -307,6 +308,7 @@ std::string g_external_shaders_dir;
 igfx::FBOManager g_fbo_mgr;
 igfx::ShaderManager g_shader_mgr;
 igfx::PostProcess g_post_process;
+igfx::WaterFoliagePass g_water_foliage;
 igfx::MenuUI g_menu;
 PassthroughBlitter g_blitter;
 
@@ -411,6 +413,8 @@ void OnSceneBegin() {
         cfg_copy = g_config;
     }
 
+    g_water_foliage.RestoreWaterTextureUnits();
+
     const igfx::FrameState fs = igfx::CaptureFrameState(cfg_copy);
     g_frame_state = fs;
     int w = fs.screen_w;
@@ -491,7 +495,26 @@ void OnSceneBegin() {
     }
 }
 
+void OnBeforeWater() {
+    igfx::GraphicsConfig cfg_copy;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        cfg_copy = g_config;
+    }
+    g_water_foliage.OnBeforeWater(g_fbo_mgr, g_frame_state, cfg_copy);
+}
+
+void OnGrassScope(bool active) {
+    igfx::GraphicsConfig cfg_copy;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        cfg_copy = g_config;
+    }
+    g_water_foliage.ApplyGrassState(active, g_frame_state, cfg_copy);
+}
+
 void OnSceneEndBefore2D() {
+    g_water_foliage.RestoreWaterTextureUnits();
     if (!g_scene_fbo_bound) {
         return;
     }
@@ -637,6 +660,7 @@ void OnBeforeSwap(int width, int height) {
     if (reload_requested) {
         const std::string world_fs_hook = g_shader_mgr.LoadShaderText("world/faithful_lighting.glsl");
         g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.empty() ? nullptr : world_fs_hook.c_str());
+        g_water_foliage.ReloadHooks();
         g_shader_mgr.ReloadCustomShaders();
     }
     if (save_requested) {
@@ -675,11 +699,14 @@ ON_MOD_LOAD() {
             g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.c_str());
         }
         g_post_process.Init(g_shader_mgr);
+        g_water_foliage.Init(g_shader_mgr);
         igfx::InstallGLHooks(aml_iface, OnBeforeSwap);
 
         igfx::GameBridgeCallbacks bridge_cbs;
         bridge_cbs.on_scene_begin = OnSceneBegin;
+        bridge_cbs.on_before_water = OnBeforeWater;
         bridge_cbs.on_scene_end_before_2d = OnSceneEndBefore2D;
+        bridge_cbs.on_grass_scope = OnGrassScope;
         bridge_cbs.on_touch = OnTouch;
         igfx::InstallGameBridgeHooks(aml_iface, bridge_cbs);
     }
@@ -689,6 +716,7 @@ ON_MOD_LOAD() {
 }
 
 ON_MOD_UNLOAD() {
+    g_water_foliage.Shutdown();
     g_post_process.Shutdown();
     g_menu.Shutdown();
     g_blitter.Destroy();

@@ -82,6 +82,7 @@ if(ANDROID)
         src/renderer/fbo_manager.cpp
         src/renderer/post_process.cpp
         src/renderer/shader_manager.cpp
+        src/renderer/water_foliage.cpp
         src/ui/menu.cpp
         ${IGFX_IMGUI_SOURCES}
     )

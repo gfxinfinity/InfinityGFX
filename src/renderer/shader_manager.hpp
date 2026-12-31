@@ -57,6 +57,11 @@ public:
     /// Existing cached patched strings remain alive for RenderWare pointer safety.
     void SetExtraHooks(const char* vs_hook, const char* fs_hook);
 
+    /// Sets M3 ShaderKind-isolated hook snippets:
+    /// - `water_fs_hook` is injected ONLY into `ShaderKind::Water` fragment shaders.
+    /// - `foliage_vs_hook` is injected ONLY into `ShaderKind::Foliage` vertex shaders.
+    void SetWaterFoliageHooks(const char* water_fs_hook, const char* foliage_vs_hook);
+
     /// Detaches the active `RQShader::BuildSource` handler (hook becomes passthrough)
     /// and deletes cached GL programs if the owning EGL context is current.
     void Shutdown();
@@ -87,6 +92,12 @@ private:
         GLint foggyness_sf = -1;
         GLint heat_haze = -1;
         GLint resolution = -1;
+        GLint water_refraction = -1;
+        GLint has_depth_copy = -1;
+        GLint scene_color_copy = -1;
+        GLint scene_depth_copy = -1;
+        GLint wind_strength = -1;
+        GLint proximity_bend = -1;
     };
 
     void OnBuildSource(uint32_t rq_flags, const char** vs_src, const char** fs_src);
@@ -101,6 +112,8 @@ private:
     std::mutex patch_mutex_;
     std::string extra_vs_hook_;
     std::string extra_fs_hook_;
+    std::string water_fs_hook_;
+    std::string foliage_vs_hook_;
     // Node-based map guarantees pointer stability of PatchedPair::vs/fs c_str() across inserts.
     std::unordered_map<std::string, PatchedPair> patched_cache_;
 

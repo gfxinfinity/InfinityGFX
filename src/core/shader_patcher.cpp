@@ -28,6 +28,25 @@ constexpr UniformSpec kIgfxUniforms[] = {
     {"float", "u_igfxEnabled"},
 };
 
+constexpr UniformSpec kWaterFsUniforms[] = {
+    {"vec3",      "u_igfxCamPos"},
+    {"vec3",      "u_igfxSkyTop"},
+    {"vec3",      "u_igfxSkyBottom"},
+    {"float",     "u_igfxWaterRefraction"},
+    {"float",     "u_igfxWaterAlpha"},
+    {"float",     "u_igfxHasDepthCopy"},
+    {"vec2",      "u_igfxResolution"},
+    {"float",     "u_igfxFarClip"},
+    {"sampler2D", "u_igfxSceneColorCopy"},
+    {"sampler2D", "u_igfxSceneDepthCopy"},
+};
+
+constexpr UniformSpec kFoliageVsUniforms[] = {
+    {"vec3",  "u_igfxCamPos"},
+    {"float", "u_igfxWindStrength"},
+    {"float", "u_igfxProximityBend"},
+};
+
 bool IsIdentStart(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
@@ -356,9 +375,12 @@ size_t FindUniformInsertionPoint(const std::string& s, size_t min_pos) {
     return safe_after_decls;
 }
 
-std::string BuildMissingUniformBlock(const std::string& s) {
+std::string BuildMissingUniformBlock(const std::string& s,
+                                     const UniformSpec* specs,
+                                     size_t count) {
     std::string block;
-    for (const UniformSpec& u : kIgfxUniforms) {
+    for (size_t i = 0; i < count; ++i) {
+        const UniformSpec& u = specs[i];
         if (!ContainsIdentifierOutsideComments(s, u.name)) {
             block += "uniform ";
             block += u.type;
@@ -367,6 +389,35 @@ std::string BuildMissingUniformBlock(const std::string& s) {
             block += ";\n";
         }
     }
+    return block;
+}
+
+std::string BuildStageHeaderExtras(const std::string& s,
+                                   ShaderKind kind,
+                                   bool is_vertex_stage) {
+    std::string block = BuildMissingUniformBlock(
+        s, kIgfxUniforms, sizeof(kIgfxUniforms) / sizeof(kIgfxUniforms[0]));
+
+    if (!is_vertex_stage && kind == ShaderKind::Water) {
+        block += BuildMissingUniformBlock(
+            s, kWaterFsUniforms, sizeof(kWaterFsUniforms) / sizeof(kWaterFsUniforms[0]));
+        if (ContainsIdentifierOutsideComments(s, "Out_Tex0") &&
+            !ContainsIdentifierOutsideComments(s, "IGFX_HAS_OUT_TEX0")) {
+            block += "#define IGFX_HAS_OUT_TEX0 1\n";
+        }
+    } else if (is_vertex_stage && kind == ShaderKind::Foliage) {
+        block += BuildMissingUniformBlock(
+            s, kFoliageVsUniforms, sizeof(kFoliageVsUniforms) / sizeof(kFoliageVsUniforms[0]));
+        if (ContainsIdentifierOutsideComments(s, "Position") &&
+            !ContainsIdentifierOutsideComments(s, "IGFX_HAS_POSITION")) {
+            block += "#define IGFX_HAS_POSITION 1\n";
+        }
+        if (ContainsIdentifierOutsideComments(s, "TexCoord0") &&
+            !ContainsIdentifierOutsideComments(s, "IGFX_HAS_TEXCOORD0")) {
+            block += "#define IGFX_HAS_TEXCOORD0 1\n";
+        }
+    }
+
     return block;
 }
 
@@ -551,13 +602,15 @@ void InjectHookBeforeMainClose(std::string& s,
 }
 
 std::string PatchSingleStage(const char* src,
+                             ShaderKind kind,
+                             bool is_vertex_stage,
                              const char* hook_marker,
                              const char* extra_hook) {
     std::string out(src);
 
     const size_t after_marker = InsertPatchedMarker(out);
 
-    const std::string uniform_block = BuildMissingUniformBlock(out);
+    const std::string uniform_block = BuildStageHeaderExtras(out, kind, is_vertex_stage);
     if (!uniform_block.empty()) {
         const size_t insert_pos = FindUniformInsertionPoint(out, after_marker);
         std::string to_insert;
@@ -690,8 +743,22 @@ PatchResult PatchShaderSource(uint32_t rq_flags,
         return result;
     }
 
-    result.vs = PatchSingleStage(vs_src, kVsHookMarker, options.extra_vs_hook);
-    result.fs = PatchSingleStage(fs_src, kFsHookMarker, options.extra_fs_hook);
+    const char* vs_hook = options.extra_vs_hook;
+    if (result.kind == ShaderKind::Foliage &&
+        options.foliage_vs_hook != nullptr &&
+        options.foliage_vs_hook[0] != '\0') {
+        vs_hook = options.foliage_vs_hook;
+    }
+
+    const char* fs_hook = options.extra_fs_hook;
+    if (result.kind == ShaderKind::Water &&
+        options.water_fs_hook != nullptr &&
+        options.water_fs_hook[0] != '\0') {
+        fs_hook = options.water_fs_hook;
+    }
+
+    result.vs = PatchSingleStage(vs_src, result.kind, true, kVsHookMarker, vs_hook);
+    result.fs = PatchSingleStage(fs_src, result.kind, false, kFsHookMarker, fs_hook);
     result.patched = true;
     return result;
 }
