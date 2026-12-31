@@ -37,6 +37,7 @@ if(ANDROID)
     add_library(InfinityGFX SHARED
         src/main.cpp
         src/core/config.cpp
+        src/core/gesture.cpp
         src/core/lighting_math.cpp
         src/core/shader_patcher.cpp
     )
@@ -98,6 +99,7 @@ int main() {
     add_executable(infinitygfx_tests
         ${IGFX_HOST_TEST_SOURCES}
         src/core/config.cpp
+        src/core/gesture.cpp
         src/core/lighting_math.cpp
         src/core/shader_patcher.cpp
     )
