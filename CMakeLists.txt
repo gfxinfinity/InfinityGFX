@@ -40,6 +40,8 @@ if(ANDROID)
         src/core/gesture.cpp
         src/core/lighting_math.cpp
         src/core/shader_patcher.cpp
+        src/hooks/gl_hooks.cpp
+        src/renderer/fbo_manager.cpp
     )
     set_target_properties(InfinityGFX PROPERTIES OUTPUT_NAME "InfinityGFX")
     add_dependencies(InfinityGFX generate_embedded_shaders)
