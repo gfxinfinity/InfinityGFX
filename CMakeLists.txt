@@ -80,6 +80,7 @@ if(ANDROID)
         src/hooks/game_bridge.cpp
         src/hooks/gl_hooks.cpp
         src/renderer/fbo_manager.cpp
+        src/renderer/post_process.cpp
         src/renderer/shader_manager.cpp
         src/ui/menu.cpp
         ${IGFX_IMGUI_SOURCES}

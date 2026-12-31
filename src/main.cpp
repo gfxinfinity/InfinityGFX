@@ -17,6 +17,7 @@
 #include "hooks/game_bridge.hpp"
 #include "hooks/gl_hooks.hpp"
 #include "renderer/fbo_manager.hpp"
+#include "renderer/post_process.hpp"
 #include "renderer/shader_manager.hpp"
 #include "ui/menu.hpp"
 
@@ -305,6 +306,7 @@ std::string g_external_shaders_dir;
 
 igfx::FBOManager g_fbo_mgr;
 igfx::ShaderManager g_shader_mgr;
+igfx::PostProcess g_post_process;
 igfx::MenuUI g_menu;
 PassthroughBlitter g_blitter;
 
@@ -319,6 +321,7 @@ GLint g_prev_read_fbo = 0;
 GLint g_prev_viewport[4] = {0, 0, 0, 0};
 int g_scene_target_w = 0;
 int g_scene_target_h = 0;
+igfx::FrameState g_frame_state;
 
 bool g_has_prev_swap_time = false;
 std::chrono::steady_clock::time_point g_prev_swap_time;
@@ -409,6 +412,7 @@ void OnSceneBegin() {
     }
 
     const igfx::FrameState fs = igfx::CaptureFrameState(cfg_copy);
+    g_frame_state = fs;
     int w = fs.screen_w;
     int h = fs.screen_h;
     if (w <= 0 || h <= 0) {
@@ -523,9 +527,19 @@ void OnSceneEndBefore2D() {
         return;
     }
 
+    if (caps.major_version >= 3) {
+        igfx::GraphicsConfig cfg_copy;
+        {
+            std::lock_guard<std::mutex> lock(g_config_mutex);
+            cfg_copy = g_config;
+        }
+        g_post_process.Render(g_fbo_mgr, g_frame_state, cfg_copy, vp_w, vp_h);
+        return;
+    }
+
     igfx::GLStateGuard guard;
 
-    // M1 passthrough composite back to the restored target FBO.
+    // ES 2.0 passthrough fallback back to the restored target FBO.
     // On ES 3.0, glBlitFramebuffer between RGBA16F and RGBA8 default FBO can raise
     // GL_INVALID_OPERATION, so use PassthroughBlitter for HDR/ES2/scaled targets and
     // glBlitFramebuffer for matching LDR ES 3.0 targets.
@@ -621,6 +635,8 @@ void OnBeforeSwap(int width, int height) {
     }
 
     if (reload_requested) {
+        const std::string world_fs_hook = g_shader_mgr.LoadShaderText("world/faithful_lighting.glsl");
+        g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.empty() ? nullptr : world_fs_hook.c_str());
         g_shader_mgr.ReloadCustomShaders();
     }
     if (save_requested) {
@@ -654,6 +670,11 @@ ON_MOD_LOAD() {
 
     if (aml_iface) {
         g_shader_mgr.Init(aml_iface, g_external_shaders_dir);
+        const std::string world_fs_hook = g_shader_mgr.LoadShaderText("world/faithful_lighting.glsl");
+        if (!world_fs_hook.empty()) {
+            g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.c_str());
+        }
+        g_post_process.Init(g_shader_mgr);
         igfx::InstallGLHooks(aml_iface, OnBeforeSwap);
 
         igfx::GameBridgeCallbacks bridge_cbs;
@@ -668,6 +689,7 @@ ON_MOD_LOAD() {
 }
 
 ON_MOD_UNLOAD() {
+    g_post_process.Shutdown();
     g_menu.Shutdown();
     g_blitter.Destroy();
     g_fbo_mgr.Destroy();
