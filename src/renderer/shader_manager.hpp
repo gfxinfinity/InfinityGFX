@@ -66,6 +66,9 @@ public:
     /// and deletes cached GL programs if the owning EGL context is current.
     void Shutdown();
 
+    /// Invoked by the RQShader::BuildSource hook trampoline to patch shader sources in-place.
+    static void PatchCallbackBridge(uint32_t rq_flags, const char** vs_src, const char** fs_src);
+
 private:
     struct PatchedPair {
         std::string vs;
@@ -118,8 +121,6 @@ private:
     std::unordered_map<std::string, PatchedPair> patched_cache_;
 
     bool active_ = false;
-
-    static void PatchCallbackBridge(uint32_t rq_flags, const char** vs_src, const char** fs_src);
 };
 
 }  // namespace igfx
