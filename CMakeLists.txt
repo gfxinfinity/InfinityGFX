@@ -37,6 +37,7 @@ if(ANDROID)
     add_library(InfinityGFX SHARED
         src/main.cpp
         src/core/config.cpp
+        src/core/shader_patcher.cpp
     )
     set_target_properties(InfinityGFX PROPERTIES OUTPUT_NAME "InfinityGFX")
     add_dependencies(InfinityGFX generate_embedded_shaders)
@@ -96,6 +97,7 @@ int main() {
     add_executable(infinitygfx_tests
         ${IGFX_HOST_TEST_SOURCES}
         src/core/config.cpp
+        src/core/shader_patcher.cpp
     )
     add_dependencies(infinitygfx_tests generate_embedded_shaders)
     target_include_directories(infinitygfx_tests PRIVATE
