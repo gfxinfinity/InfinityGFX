@@ -199,6 +199,7 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.u_texel_size = glGetUniformLocation(prog, "u_texel_size");
     comp_u_.u_bloom_enabled = glGetUniformLocation(prog, "u_bloom_enabled");
     comp_u_.u_bloom_intensity = glGetUniformLocation(prog, "u_bloom_intensity");
+    comp_u_.u_mist_intensity = glGetUniformLocation(prog, "u_mist_intensity");
     comp_u_.u_tone_mapping = glGetUniformLocation(prog, "u_tone_mapping");
     comp_u_.u_exposure = glGetUniformLocation(prog, "u_exposure");
     comp_u_.u_warmth = glGetUniformLocation(prog, "u_warmth");
@@ -500,6 +501,9 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
     }
     if (cu.u_bloom_intensity >= 0) {
         glUniform1f(cu.u_bloom_intensity, std::max(0.0f, cfg.bloom_intensity));
+    }
+    if (cu.u_mist_intensity >= 0) {
+        glUniform1f(cu.u_mist_intensity, std::max(0.0f, cfg.mist_intensity));
     }
     if (cu.u_tone_mapping >= 0) {
         glUniform1f(cu.u_tone_mapping, cfg.tone_mapping_enabled ? 1.0f : 0.0f);

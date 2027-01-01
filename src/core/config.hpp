@@ -16,6 +16,7 @@ struct GraphicsConfig {
     bool hdr_enabled = true;
     bool bloom_enabled = true;
     float bloom_intensity = 0.35f;  // [0.0f, 2.0f]
+    float mist_intensity = 0.75f;   // [0.0f, 2.0f] (wide atmospheric glow)
     bool tone_mapping_enabled = true;
     float exposure = 1.05f;         // [0.25f, 4.0f]
     float warmth = 0.06f;           // [-0.5f, 0.5f]

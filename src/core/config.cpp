@@ -126,6 +126,7 @@ GraphicsConfig MakePreset(Preset p) {
             cfg.preset = Preset::Low;
             cfg.hdr_enabled = false;
             cfg.bloom_enabled = false;
+            cfg.mist_intensity = 0.0f;
             cfg.fxaa_enabled = false;
             cfg.shadows_enabled = true;
             cfg.shadow_resolution = 512;
@@ -143,6 +144,7 @@ GraphicsConfig MakePreset(Preset p) {
             cfg.preset = Preset::Medium;
             cfg.hdr_enabled = true;
             cfg.bloom_intensity = 0.30f;
+            cfg.mist_intensity = 0.55f;
             cfg.fxaa_enabled = true;
             cfg.shadow_resolution = 1024;
             cfg.shadow_distance = 70.0f;
@@ -193,6 +195,7 @@ std::string SerializeConfig(const GraphicsConfig& cfg) {
     write_bool("hdr_enabled", cfg.hdr_enabled);
     write_bool("bloom_enabled", cfg.bloom_enabled);
     write_float("bloom_intensity", cfg.bloom_intensity);
+    write_float("mist_intensity", cfg.mist_intensity);
     write_bool("tone_mapping_enabled", cfg.tone_mapping_enabled);
     write_float("exposure", cfg.exposure);
     write_float("warmth", cfg.warmth);
@@ -303,6 +306,8 @@ bool ParseConfig(const std::string& ini, GraphicsConfig& out, std::string* err) 
                             set_bool(out.bloom_enabled);
                         } else if (key == "bloom_intensity") {
                             set_float(out.bloom_intensity, 0.0f, 2.0f);
+                        } else if (key == "mist_intensity") {
+                            set_float(out.mist_intensity, 0.0f, 2.0f);
                         } else if (key == "tone_mapping_enabled") {
                             set_bool(out.tone_mapping_enabled);
                         } else if (key == "exposure") {

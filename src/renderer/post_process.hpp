@@ -91,6 +91,7 @@ private:
         GLint u_texel_size = -1;
         GLint u_bloom_enabled = -1;
         GLint u_bloom_intensity = -1;
+        GLint u_mist_intensity = -1;
         GLint u_tone_mapping = -1;
         GLint u_exposure = -1;
         GLint u_warmth = -1;

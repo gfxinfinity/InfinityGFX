@@ -11,6 +11,7 @@ uniform sampler2D u_godray_tex;
 uniform vec2 u_texel_size;
 uniform float u_bloom_enabled;
 uniform float u_bloom_intensity;
+uniform float u_mist_intensity;
 uniform float u_tone_mapping;
 uniform float u_exposure;
 uniform float u_warmth;
@@ -153,13 +154,16 @@ void main() {
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.14;
         // Tight lamp core glow (BloomMip 0) — restrained so there's zero hard yellow ring.
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
-        bloom = bloom / (1.0 + bloom * 1.15);
-        vec3 tight_glow = bloom * (max(u_bloom_intensity, 0.0) * 0.16 * glare_boost);
+        // Gently soften harsh pure-yellow GTA:SA streetlamp coronas into creamy warm light.
+        float bloom_luma = dot(bloom, vec3(0.2126, 0.7152, 0.0722));
+        bloom = mix(bloom, vec3(bloom_luma) * vec3(1.12, 0.96, 0.78), 0.35);
+        bloom = bloom / (1.0 + bloom * 1.25);
+        vec3 tight_glow = bloom * (max(u_bloom_intensity, 0.0) * 0.14 * glare_boost);
 
-        // Wide velvety atmospheric light scattering haze (BloomMip 3) — stronger at night
-        // and golden hour, cleaner during bright midday skies.
+        // Wide velvety atmospheric light scattering haze (BloomMip 3) — controlled live
+        // by the Mist Intensity slider in the InfinityGFX menu.
         vec3 mist_glow = vec3(0.0);
-        if (u_has_mist > 0.5) {
+        if (u_has_mist > 0.5 && u_mist_intensity > 0.001) {
             vec3 mist = SanitizeColor(texture(u_mist_tex, v_uv).rgb);
             float mist_luma = dot(mist, vec3(0.2126, 0.7152, 0.0722));
             vec3 night_tint = vec3(1.16, 0.94, 0.68);
@@ -167,10 +171,10 @@ void main() {
             vec3 day_tint = vec3(1.04, 1.00, 0.92);
             vec3 mist_tint = mix(day_tint, night_tint, night_t);
             mist_tint = mix(mist_tint, golden_tint, golden_t * 0.75);
-            vec3 creamy_mist = mix(mist, vec3(mist_luma) * mist_tint, 0.55);
-            creamy_mist = creamy_mist / (1.0 + creamy_mist * 0.65);
+            vec3 creamy_mist = mix(mist, vec3(mist_luma) * mist_tint, 0.62);
+            creamy_mist = creamy_mist / (1.0 + creamy_mist * 0.70);
             float mist_gain = mix(0.42, 0.72, night_t) + golden_t * 0.18;
-            mist_glow = creamy_mist * (max(u_bloom_intensity, 0.0) * mist_gain * glare_boost);
+            mist_glow = creamy_mist * (max(u_mist_intensity, 0.0) * mist_gain * glare_boost);
         }
 
         color += tight_glow + mist_glow;

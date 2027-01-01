@@ -348,6 +348,7 @@ void MenuUI::Render(GraphicsConfig& cfg,
         if (ImGui::CollapsingHeader("Post-Process")) {
             ImGui::Checkbox("Bloom", &cfg.bloom_enabled);
             ImGui::SliderFloat("Bloom Intensity", &cfg.bloom_intensity, 0.0f, 2.0f, "%.2f");
+            ImGui::SliderFloat("Mist Intensity", &cfg.mist_intensity, 0.0f, 2.0f, "%.2f");
             ImGui::Checkbox("Tone Mapping", &cfg.tone_mapping_enabled);
             ImGui::SliderFloat("Exposure", &cfg.exposure, 0.25f, 4.0f, "%.2f");
             ImGui::SliderFloat("Warmth", &cfg.warmth, -0.50f, 0.50f, "%.2f");
