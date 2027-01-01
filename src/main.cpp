@@ -518,6 +518,54 @@ void OnGrassScope(bool active) {
     g_water_foliage.ApplyGrassState(active, g_frame_state, cfg_copy);
 }
 
+std::atomic<bool> g_scene_composited_this_frame{false};
+GLuint g_bb_copy_tex = 0;
+int g_bb_copy_w = 0;
+int g_bb_copy_h = 0;
+EGLContext g_bb_copy_ctx = EGL_NO_CONTEXT;
+bool g_logged_bb_fallback = false;
+
+void DestroyBackbufferCopy() {
+    const EGLContext cur_ctx = eglGetCurrentContext();
+    if (g_bb_copy_tex != 0 && cur_ctx != EGL_NO_CONTEXT && cur_ctx == g_bb_copy_ctx) {
+        glDeleteTextures(1, &g_bb_copy_tex);
+    }
+    g_bb_copy_tex = 0;
+    g_bb_copy_w = 0;
+    g_bb_copy_h = 0;
+    g_bb_copy_ctx = EGL_NO_CONTEXT;
+}
+
+bool EnsureBackbufferCopy(int w, int h, EGLContext cur_ctx) {
+    if (w <= 0 || h <= 0 || cur_ctx == EGL_NO_CONTEXT) {
+        return false;
+    }
+    if (cur_ctx != g_bb_copy_ctx) {
+        g_bb_copy_tex = 0;
+        g_bb_copy_w = 0;
+        g_bb_copy_h = 0;
+        g_bb_copy_ctx = cur_ctx;
+    }
+    if (g_bb_copy_tex != 0 && g_bb_copy_w == w && g_bb_copy_h == h) {
+        return true;
+    }
+    if (g_bb_copy_tex == 0) {
+        glGenTextures(1, &g_bb_copy_tex);
+        if (g_bb_copy_tex == 0) {
+            return false;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    g_bb_copy_w = w;
+    g_bb_copy_h = h;
+    return true;
+}
+
 void OnShadowPass(const std::function<void()>& render_casters) {
     igfx::GraphicsConfig cfg_copy;
     {
@@ -578,6 +626,7 @@ void OnSceneEndBefore2D() {
         }
         g_post_process.SetOptionalPasses(g_sky_clouds.CloudTexture(), g_sky_clouds.GodRayTexture());
         g_post_process.Render(g_fbo_mgr, g_frame_state, cfg_copy, vp_w, vp_h);
+        g_scene_composited_this_frame.store(true, std::memory_order_relaxed);
         return;
     }
 
@@ -640,8 +689,60 @@ void OnBeforeSwap(int width, int height) {
     g_last_swap_h.store(height, std::memory_order_relaxed);
 
     const EGLContext cur_ctx = eglGetCurrentContext();
-    if (cur_ctx != EGL_NO_CONTEXT) {
+    if (cur_ctx != EGL_NO_CONTEXT && g_probed_ctx != cur_ctx) {
+        igfx::ProbeGLCaps();
         g_probed_ctx = cur_ctx;
+    }
+
+    igfx::GraphicsConfig cfg_local;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        cfg_local = g_config;
+    }
+
+    // GTA:SA Android v2.10 executes RenderScene/Render2dStuff on the main game thread
+    // (where eglGetCurrentContext() == EGL_NO_CONTEXT) and submits GL work to a dedicated
+    // GraphicsThread. When the main-thread scene hooks couldn't bind SceneFBO, run our
+    // ES 3.0+ post-process pipeline directly here on GraphicsThread right before swap.
+    const bool already_composited = g_scene_composited_this_frame.exchange(false, std::memory_order_relaxed);
+    if (!already_composited && cur_ctx != EGL_NO_CONTEXT && width > 0 && height > 0) {
+        const igfx::GLCaps& caps = igfx::GetGLCaps();
+        if (caps.major_version >= 3) {
+            igfx::GLStateGuard pp_guard;
+            if (g_fbo_mgr.EnsureTargets(width, height, cfg_local, caps) &&
+                EnsureBackbufferCopy(width, height, cur_ctx)) {
+                if (!g_logged_bb_fallback && logger) {
+                    logger->Info(
+                        "InfinityGFX: GraphicsThread active (GLES %d.%d, %s) — running live PostProcess (%dx%d)",
+                        caps.major_version,
+                        caps.minor_version,
+                        caps.renderer.c_str(),
+                        width,
+                        height);
+                    g_logged_bb_fallback = true;
+                }
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+
+                const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
+                g_frame_state = fs;
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glViewport(0, 0, width, height);
+                g_post_process.SetOptionalPasses(0, 0);
+                g_post_process.RenderFromTexture(
+                    g_bb_copy_tex,
+                    width,
+                    height,
+                    g_fbo_mgr,
+                    fs,
+                    cfg_local,
+                    width,
+                    height,
+                    false);
+            }
+        }
     }
 
     if (!g_menu.IsOpen()) {
@@ -651,12 +752,6 @@ void OnBeforeSwap(int width, int height) {
     igfx::GLStateGuard guard;
     if (!g_menu.Init(igfx::GetGLCaps())) {
         return;
-    }
-
-    igfx::GraphicsConfig cfg_local;
-    {
-        std::lock_guard<std::mutex> lock(g_config_mutex);
-        cfg_local = g_config;
     }
 
     bool reload_requested = false;
@@ -740,6 +835,7 @@ ON_MOD_LOAD() {
 }
 
 ON_MOD_UNLOAD() {
+    DestroyBackbufferCopy();
     g_water_foliage.Shutdown();
     g_sky_clouds.Shutdown();
     g_shadow_pass.Shutdown();

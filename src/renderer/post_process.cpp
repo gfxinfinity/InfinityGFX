@@ -260,14 +260,38 @@ void PostProcess::Render(const FBOManager& fbos,
                          const GraphicsConfig& cfg,
                          int backbuffer_w,
                          int backbuffer_h) {
+    const FBO& scene = fbos.Scene();
+    if (!fbos.IsSceneReady() || scene.color == 0 ||
+        scene.width <= 0 || scene.height <= 0) {
+        return;
+    }
+    RenderFromTexture(scene.color,
+                      scene.width,
+                      scene.height,
+                      fbos,
+                      fs,
+                      cfg,
+                      backbuffer_w,
+                      backbuffer_h,
+                      true);
+}
+
+void PostProcess::RenderFromTexture(GLuint scene_color_tex,
+                                    int scene_w,
+                                    int scene_h,
+                                    const FBOManager& fbos,
+                                    const FrameState& fs,
+                                    const GraphicsConfig& cfg,
+                                    int backbuffer_w,
+                                    int backbuffer_h,
+                                    bool allow_depth_passes) {
     const EGLContext cur_ctx = eglGetCurrentContext();
     if (cur_ctx == EGL_NO_CONTEXT) {
         return;
     }
 
     const FBO& scene = fbos.Scene();
-    if (!fbos.IsSceneReady() || scene.color == 0 ||
-        scene.width <= 0 || scene.height <= 0 ||
+    if (scene_color_tex == 0 || scene_w <= 0 || scene_h <= 0 ||
         backbuffer_w <= 0 || backbuffer_h <= 0) {
         return;
     }
@@ -337,9 +361,9 @@ void PostProcess::Render(const FBOManager& fbos,
             int built_mips = 0;
             for (int i = 0; i < mip_count; ++i) {
                 const FBO& dst = fbos.BloomMip(i);
-                const GLuint src_tex = (i == 0) ? scene.color : fbos.BloomMip(i - 1).color;
-                const int src_w = (i == 0) ? scene.width : fbos.BloomMip(i - 1).width;
-                const int src_h = (i == 0) ? scene.height : fbos.BloomMip(i - 1).height;
+                const GLuint src_tex = (i == 0) ? scene_color_tex : fbos.BloomMip(i - 1).color;
+                const int src_w = (i == 0) ? scene_w : fbos.BloomMip(i - 1).width;
+                const int src_h = (i == 0) ? scene_h : fbos.BloomMip(i - 1).height;
                 if (dst.fbo == 0 || dst.color == 0 || src_tex == 0 ||
                     dst.width <= 0 || dst.height <= 0 || src_w <= 0 || src_h <= 0) {
                     break;
@@ -394,9 +418,9 @@ void PostProcess::Render(const FBOManager& fbos,
     }
 
     // 2. Final ACES-lite composite pass -> target_fbo.
-    const bool has_depth_tex = QuerySceneDepthIsTexture(scene);
-    const bool has_clouds = (cloud_tex_ != 0 && cfg.clouds_enabled);
-    const bool has_godrays = (godray_tex_ != 0 && cfg.godrays_enabled);
+    const bool has_depth_tex = allow_depth_passes && fbos.IsSceneReady() && QuerySceneDepthIsTexture(scene);
+    const bool has_clouds = allow_depth_passes && (cloud_tex_ != 0 && cfg.clouds_enabled);
+    const bool has_godrays = allow_depth_passes && (godray_tex_ != 0 && cfg.godrays_enabled);
 
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo);
     glViewport(vp_x, vp_y, vp_w, vp_h);
@@ -406,7 +430,7 @@ void PostProcess::Render(const FBOManager& fbos,
     const CompositeUniforms& cu = GetCompositeUniforms(composite_prog);
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, scene.color);
+    glBindTexture(GL_TEXTURE_2D, scene_color_tex);
     if (cu.u_scene_tex >= 0) {
         glUniform1i(cu.u_scene_tex, 0);
     }
@@ -442,8 +466,8 @@ void PostProcess::Render(const FBOManager& fbos,
 
     if (cu.u_texel_size >= 0) {
         glUniform2f(cu.u_texel_size,
-                    1.0f / static_cast<float>(scene.width),
-                    1.0f / static_cast<float>(scene.height));
+                    1.0f / static_cast<float>(scene_w),
+                    1.0f / static_cast<float>(scene_h));
     }
     if (cu.u_bloom_enabled >= 0) {
         glUniform1f(cu.u_bloom_enabled, bloom_active ? 1.0f : 0.0f);

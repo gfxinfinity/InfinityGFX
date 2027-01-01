@@ -40,6 +40,21 @@ public:
                 int backbuffer_w,
                 int backbuffer_h);
 
+    /// Same pipeline reading from an explicit scene color texture (used by the
+    /// GraphicsThread backbuffer-copy path when GTA:SA runs RenderScene off the GL thread).
+    /// When `allow_depth_passes` is false, depth-dependent haze/clouds/godrays are skipped
+    /// while Kawase bloom, exposure, warmth, ACES-lite tone mapping, saturation, FXAA,
+    /// and dither run normally.
+    void RenderFromTexture(GLuint scene_color_tex,
+                           int scene_w,
+                           int scene_h,
+                           const FBOManager& fbos,
+                           const FrameState& fs,
+                           const GraphicsConfig& cfg,
+                           int backbuffer_w,
+                           int backbuffer_h,
+                           bool allow_depth_passes);
+
     /// Releases owned GL resources (VAO and fallback program) if the owning EGL
     /// context is current, otherwise drops handles safely.
     void Shutdown();
