@@ -23,6 +23,8 @@ struct GraphicsConfig {
     float saturation = 1.04f;       // [0.5f, 1.6f]
     float contrast = 0.12f;         // [0.0f, 0.5f] (S-curve strength)
     float vignette = 0.10f;         // [0.0f, 0.5f]
+    float bloom_threshold = 0.78f;  // [0.4f, 1.0f]
+    float split_tone = 1.0f;        // [0.0f, 2.0f] (cool shadow / warm highlight mix)
     bool fxaa_enabled = true;
 
     bool shadows_enabled = true;

@@ -202,6 +202,8 @@ std::string SerializeConfig(const GraphicsConfig& cfg) {
     write_float("saturation", cfg.saturation);
     write_float("contrast", cfg.contrast);
     write_float("vignette", cfg.vignette);
+    write_float("bloom_threshold", cfg.bloom_threshold);
+    write_float("split_tone", cfg.split_tone);
     write_bool("fxaa_enabled", cfg.fxaa_enabled);
     write_bool("shadows_enabled", cfg.shadows_enabled);
     write_int("shadow_resolution", cfg.shadow_resolution);
@@ -322,6 +324,10 @@ bool ParseConfig(const std::string& ini, GraphicsConfig& out, std::string* err) 
                             set_float(out.contrast, 0.0f, 0.5f);
                         } else if (key == "vignette") {
                             set_float(out.vignette, 0.0f, 0.5f);
+                        } else if (key == "bloom_threshold") {
+                            set_float(out.bloom_threshold, 0.4f, 1.0f);
+                        } else if (key == "split_tone") {
+                            set_float(out.split_tone, 0.0f, 2.0f);
                         } else if (key == "fxaa_enabled") {
                             set_bool(out.fxaa_enabled);
                         } else if (key == "shadows_enabled") {

@@ -206,6 +206,7 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.u_saturation = glGetUniformLocation(prog, "u_saturation");
     comp_u_.u_contrast = glGetUniformLocation(prog, "u_contrast");
     comp_u_.u_vignette = glGetUniformLocation(prog, "u_vignette");
+    comp_u_.u_split_tone = glGetUniformLocation(prog, "u_split_tone");
     comp_u_.u_fxaa = glGetUniformLocation(prog, "u_fxaa");
     comp_u_.u_has_depth = glGetUniformLocation(prog, "u_has_depth");
     comp_u_.u_has_clouds = glGetUniformLocation(prog, "u_has_clouds");
@@ -365,9 +366,7 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
                 glUniform1i(du.u_tex, 0);
             }
             if (du.u_threshold >= 0) {
-                // High threshold on RGBA8 backbuffer keeps roads/sand/menus clean
-                // while allowing streetlamps, sun glints, and headlights to bloom.
-                const float bloom_thresh = (allow_depth_passes && fbos.IsHDR()) ? 0.85f : 0.78f;
+                const float bloom_thresh = std::clamp(cfg.bloom_threshold, 0.4f, 1.0f);
                 glUniform1f(du.u_threshold, bloom_thresh);
             }
 
@@ -524,6 +523,9 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
     }
     if (cu.u_vignette >= 0) {
         glUniform1f(cu.u_vignette, cfg.vignette);
+    }
+    if (cu.u_split_tone >= 0) {
+        glUniform1f(cu.u_split_tone, cfg.split_tone);
     }
     if (cu.u_fxaa >= 0) {
         glUniform1f(cu.u_fxaa, cfg.fxaa_enabled ? 1.0f : 0.0f);

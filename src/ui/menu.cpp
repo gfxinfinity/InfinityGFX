@@ -270,7 +270,7 @@ void MenuUI::Render(GraphicsConfig& cfg,
         ImGuiCond_FirstUseEver);
 
     bool window_open = true;
-    if (ImGui::Begin("InfinityGFX (v2.10 arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("InfinityGFX v1.1 (arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
         const float safe_ms = (std::isfinite(frame_ms) && frame_ms > 0.01f) ? frame_ms : 16.67f;
         const float fps = 1000.0f / safe_ms;
         ImGui::Text("FPS: %.1f (%.2f ms) | Preset: %s",
@@ -348,11 +348,13 @@ void MenuUI::Render(GraphicsConfig& cfg,
         if (ImGui::CollapsingHeader("Post-Process")) {
             ImGui::Checkbox("Bloom", &cfg.bloom_enabled);
             ImGui::SliderFloat("Bloom Intensity", &cfg.bloom_intensity, 0.0f, 2.0f, "%.2f");
+            ImGui::SliderFloat("Bloom Threshold", &cfg.bloom_threshold, 0.40f, 1.00f, "%.2f");
             ImGui::SliderFloat("Mist Intensity", &cfg.mist_intensity, 0.0f, 2.0f, "%.2f");
             ImGui::Checkbox("Tone Mapping", &cfg.tone_mapping_enabled);
             ImGui::SliderFloat("Exposure", &cfg.exposure, 0.25f, 4.0f, "%.2f");
             ImGui::SliderFloat("Warmth", &cfg.warmth, -0.50f, 0.50f, "%.2f");
             ImGui::SliderFloat("Saturation", &cfg.saturation, 0.50f, 1.60f, "%.2f");
+            ImGui::SliderFloat("Split-Tone", &cfg.split_tone, 0.0f, 2.0f, "%.2f");
             ImGui::SliderFloat("Contrast", &cfg.contrast, 0.0f, 0.50f, "%.2f");
             ImGui::SliderFloat("Vignette", &cfg.vignette, 0.0f, 0.50f, "%.2f");
             ImGui::Checkbox("FXAA", &cfg.fxaa_enabled);

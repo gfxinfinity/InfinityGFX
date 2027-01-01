@@ -18,6 +18,7 @@ uniform float u_warmth;
 uniform float u_saturation;
 uniform float u_contrast;
 uniform float u_vignette;
+uniform float u_split_tone;
 uniform float u_fxaa;
 uniform float u_has_depth;
 uniform float u_has_clouds;
@@ -212,10 +213,11 @@ void main() {
     vec3 warm_high = mix(high_day, high_night, night_t);
     warm_high = mix(warm_high, high_golden, golden_t * 0.80);
 
-    float shadow_strength_tod = mix(0.22, 0.46, night_t) + golden_t * 0.14;
-    float high_strength_tod = mix(0.28, 0.44, night_t) + golden_t * 0.22;
-    lin *= mix(vec3(1.0), cool_shadow, shadow_t * shadow_strength_tod);
-    lin *= mix(vec3(1.0), warm_high, highlight_t * high_strength_tod);
+    float st_scale = clamp(u_split_tone, 0.0, 2.0);
+    float shadow_strength_tod = (mix(0.22, 0.46, night_t) + golden_t * 0.14) * st_scale;
+    float high_strength_tod = (mix(0.28, 0.44, night_t) + golden_t * 0.22) * st_scale;
+    lin *= mix(vec3(1.0), cool_shadow, clamp(shadow_t * shadow_strength_tod, 0.0, 1.0));
+    lin *= mix(vec3(1.0), warm_high, clamp(highlight_t * high_strength_tod, 0.0, 1.0));
 
     // Subtle warm golden-hour atmospheric lift without washing out daytime skies.
     lin *= mix(vec3(1.0), vec3(1.08, 0.99, 0.88), golden_t * 0.45);
