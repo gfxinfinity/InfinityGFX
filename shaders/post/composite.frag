@@ -16,6 +16,8 @@ uniform float u_tone_mapping;
 uniform float u_exposure;
 uniform float u_warmth;
 uniform float u_saturation;
+uniform float u_contrast;
+uniform float u_vignette;
 uniform float u_fxaa;
 uniform float u_has_depth;
 uniform float u_has_clouds;
@@ -227,16 +229,16 @@ void main() {
         color = pow(max(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     }
 
-    // Subtle filmic toe / contrast without crushing faces or dark street details.
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.12);
+    // Subtle filmic toe / contrast controlled live by the Contrast slider.
+    color = mix(color, color * color * (3.0 - 2.0 * color), clamp(u_contrast, 0.0, 0.5));
 
     float out_lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
     color = clamp(mix(vec3(out_lum), color, u_saturation * 1.06), vec3(0.0), vec3(1.0));
 
-    // Gentle vignette matching moody night lens falloff.
+    // Gentle vignette controlled live by the Vignette slider.
     vec2 vig_uv = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(vig_uv, vig_uv) * 0.10;
-    color *= clamp(vig, 0.82, 1.0);
+    float vig = 1.0 - dot(vig_uv, vig_uv) * clamp(u_vignette, 0.0, 0.5);
+    color *= clamp(vig, 0.65, 1.0);
 
     // Stronger triangular-like dither to wipe out any 8-bit banding in night fog/glow.
     float n1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);

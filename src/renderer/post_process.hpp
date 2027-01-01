@@ -96,6 +96,8 @@ private:
         GLint u_exposure = -1;
         GLint u_warmth = -1;
         GLint u_saturation = -1;
+        GLint u_contrast = -1;
+        GLint u_vignette = -1;
         GLint u_fxaa = -1;
         GLint u_has_depth = -1;
         GLint u_has_clouds = -1;

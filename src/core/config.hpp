@@ -21,6 +21,8 @@ struct GraphicsConfig {
     float exposure = 1.05f;         // [0.25f, 4.0f]
     float warmth = 0.06f;           // [-0.5f, 0.5f]
     float saturation = 1.04f;       // [0.5f, 1.6f]
+    float contrast = 0.12f;         // [0.0f, 0.5f] (S-curve strength)
+    float vignette = 0.10f;         // [0.0f, 0.5f]
     bool fxaa_enabled = true;
 
     bool shadows_enabled = true;

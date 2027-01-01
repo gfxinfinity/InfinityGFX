@@ -353,6 +353,8 @@ void MenuUI::Render(GraphicsConfig& cfg,
             ImGui::SliderFloat("Exposure", &cfg.exposure, 0.25f, 4.0f, "%.2f");
             ImGui::SliderFloat("Warmth", &cfg.warmth, -0.50f, 0.50f, "%.2f");
             ImGui::SliderFloat("Saturation", &cfg.saturation, 0.50f, 1.60f, "%.2f");
+            ImGui::SliderFloat("Contrast", &cfg.contrast, 0.0f, 0.50f, "%.2f");
+            ImGui::SliderFloat("Vignette", &cfg.vignette, 0.0f, 0.50f, "%.2f");
             ImGui::Checkbox("FXAA", &cfg.fxaa_enabled);
             ImGui::SliderInt("Toggle Fingers", &cfg.menu_toggle_fingers, 2, 5);
         }
@@ -368,6 +370,12 @@ void MenuUI::Render(GraphicsConfig& cfg,
             if (cbs.on_save_config) {
                 cbs.on_save_config();
             }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) {
+            const int kept_fingers = cfg.menu_toggle_fingers;
+            cfg = MakePreset(Preset::High);
+            cfg.menu_toggle_fingers = kept_fingers;
         }
         ImGui::SameLine();
         if (ImGui::Button("Close")) {

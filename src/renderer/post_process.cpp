@@ -204,6 +204,8 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.u_exposure = glGetUniformLocation(prog, "u_exposure");
     comp_u_.u_warmth = glGetUniformLocation(prog, "u_warmth");
     comp_u_.u_saturation = glGetUniformLocation(prog, "u_saturation");
+    comp_u_.u_contrast = glGetUniformLocation(prog, "u_contrast");
+    comp_u_.u_vignette = glGetUniformLocation(prog, "u_vignette");
     comp_u_.u_fxaa = glGetUniformLocation(prog, "u_fxaa");
     comp_u_.u_has_depth = glGetUniformLocation(prog, "u_has_depth");
     comp_u_.u_has_clouds = glGetUniformLocation(prog, "u_has_clouds");
@@ -516,6 +518,12 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
     }
     if (cu.u_saturation >= 0) {
         glUniform1f(cu.u_saturation, cfg.saturation);
+    }
+    if (cu.u_contrast >= 0) {
+        glUniform1f(cu.u_contrast, cfg.contrast);
+    }
+    if (cu.u_vignette >= 0) {
+        glUniform1f(cu.u_vignette, cfg.vignette);
     }
     if (cu.u_fxaa >= 0) {
         glUniform1f(cu.u_fxaa, cfg.fxaa_enabled ? 1.0f : 0.0f);
