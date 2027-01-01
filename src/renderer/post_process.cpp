@@ -362,7 +362,7 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
             if (du.u_threshold >= 0) {
                 // High threshold on RGBA8 backbuffer keeps roads/sand/menus clean
                 // while allowing streetlamps, sun glints, and headlights to bloom.
-                const float bloom_thresh = (allow_depth_passes && fbos.IsHDR()) ? 0.85f : 0.76f;
+                const float bloom_thresh = (allow_depth_passes && fbos.IsHDR()) ? 0.85f : 0.80f;
                 glUniform1f(du.u_threshold, bloom_thresh);
             }
 

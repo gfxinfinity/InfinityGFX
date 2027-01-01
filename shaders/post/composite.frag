@@ -140,9 +140,16 @@ void main() {
     }
 
     if (u_bloom_enabled > 0.5) {
+        // Mask out HUD corners (minimap, clock/money/weapon icon, touch buttons)
+        // on the GraphicsThread backbuffer path so 2D UI stays crisp without bloom halos.
+        float radar_mask = smoothstep(0.18, 0.23, v_uv.x) + (1.0 - smoothstep(0.60, 0.66, v_uv.y));
+        float status_mask = (1.0 - smoothstep(0.76, 0.81, v_uv.x)) + (1.0 - smoothstep(0.68, 0.74, v_uv.y));
+        float btn_mask = (1.0 - smoothstep(0.84, 0.89, v_uv.x)) + smoothstep(0.54, 0.60, v_uv.y);
+        float hud_safe = clamp(min(min(radar_mask, status_mask), btn_mask), 0.0, 1.0);
+
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.12;
-        color += bloom * (max(u_bloom_intensity, 0.0) * 0.35 * glare_boost);
+        color += bloom * (max(u_bloom_intensity, 0.0) * 0.35 * glare_boost * hud_safe);
     }
 
     // Subtle contrast-adaptive sharpening (CAS-lite) so roads, foliage, and CJ stay crisp.
