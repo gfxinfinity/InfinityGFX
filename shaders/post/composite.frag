@@ -22,6 +22,7 @@ uniform float u_has_godrays;
 uniform float u_has_mist;
 uniform float u_godrays_strength;
 
+uniform vec3 u_igfxSunDir;
 uniform vec3 u_igfxFogColor;
 uniform vec3 u_igfxSkyBottom;
 uniform float u_igfxFarClip;
@@ -141,22 +142,35 @@ void main() {
         color += godrays * max(u_godrays_strength, 0.0);
     }
 
+    // Compute smooth time-of-day factors from live CTimeCycle sun elevation (GTA: SA Z-up).
+    float sun_len = length(u_igfxSunDir);
+    float sun_elev = (sun_len > 0.01) ? (u_igfxSunDir.z / sun_len) : -0.2;
+    float night_t = 1.0 - smoothstep(-0.12, 0.14, sun_elev);
+    float g_dist = (sun_elev - 0.14) / 0.18;
+    float golden_t = exp(-(g_dist * g_dist));
+
     if (u_bloom_enabled > 0.5) {
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.14;
-        // Tight lamp core glow (BloomMip 0) — kept restrained so there's zero hard yellow ring.
+        // Tight lamp core glow (BloomMip 0) — restrained so there's zero hard yellow ring.
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
         bloom = bloom / (1.0 + bloom * 1.15);
         vec3 tight_glow = bloom * (max(u_bloom_intensity, 0.0) * 0.16 * glare_boost);
 
-        // Wide velvety atmospheric light scattering haze (BloomMip 3) — matches the
-        // creamy volumetric fog halo radiating smoothly around lamps in the reference.
+        // Wide velvety atmospheric light scattering haze (BloomMip 3) — stronger at night
+        // and golden hour, cleaner during bright midday skies.
         vec3 mist_glow = vec3(0.0);
         if (u_has_mist > 0.5) {
             vec3 mist = SanitizeColor(texture(u_mist_tex, v_uv).rgb);
             float mist_luma = dot(mist, vec3(0.2126, 0.7152, 0.0722));
-            vec3 creamy_mist = mix(mist, vec3(mist_luma) * vec3(1.16, 0.94, 0.68), 0.55);
+            vec3 night_tint = vec3(1.16, 0.94, 0.68);
+            vec3 golden_tint = vec3(1.24, 0.92, 0.60);
+            vec3 day_tint = vec3(1.04, 1.00, 0.92);
+            vec3 mist_tint = mix(day_tint, night_tint, night_t);
+            mist_tint = mix(mist_tint, golden_tint, golden_t * 0.75);
+            vec3 creamy_mist = mix(mist, vec3(mist_luma) * mist_tint, 0.55);
             creamy_mist = creamy_mist / (1.0 + creamy_mist * 0.65);
-            mist_glow = creamy_mist * (max(u_bloom_intensity, 0.0) * 0.72 * glare_boost);
+            float mist_gain = mix(0.42, 0.72, night_t) + golden_t * 0.18;
+            mist_glow = creamy_mist * (max(u_bloom_intensity, 0.0) * mist_gain * glare_boost);
         }
 
         color += tight_glow + mist_glow;
@@ -178,15 +192,33 @@ void main() {
                          1.0 - u_warmth * 0.42);
     lin *= max(u_exposure, 0.05) * max(warm_mul, vec3(0.15));
 
-    // Deep slate-blue night shadows + warm amber lamp highlights (matching reference mood).
-    // Lift mid-darks just slightly so CJ's face and palm silhouettes stay readable.
+    // Time-of-day split-tone grading:
+    // - Night: deep slate-blue moonlight shadows + warm amber streetlamp highlights.
+    // - Golden hour (dawn/sunset): classic PS2 San Andreas amber-orange warmth.
+    // - Midday: crisp California sunlight with balanced natural shadows.
     float lin_lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
     float shadow_t = 1.0 - smoothstep(0.012, 0.24, lin_lum);
     float highlight_t = smoothstep(0.22, 0.95, lin_lum);
-    vec3 cool_shadow = vec3(0.84, 0.93, 1.15);
-    vec3 warm_high = vec3(1.14, 1.01, 0.82);
-    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.46);
-    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.44);
+
+    vec3 shadow_night = vec3(0.84, 0.93, 1.15);
+    vec3 shadow_day = vec3(0.95, 0.98, 1.03);
+    vec3 shadow_golden = vec3(0.98, 0.90, 0.86);
+    vec3 cool_shadow = mix(shadow_day, shadow_night, night_t);
+    cool_shadow = mix(cool_shadow, shadow_golden, golden_t * 0.65);
+
+    vec3 high_night = vec3(1.14, 1.01, 0.82);
+    vec3 high_day = vec3(1.06, 1.02, 0.95);
+    vec3 high_golden = vec3(1.22, 0.98, 0.76);
+    vec3 warm_high = mix(high_day, high_night, night_t);
+    warm_high = mix(warm_high, high_golden, golden_t * 0.80);
+
+    float shadow_strength_tod = mix(0.22, 0.46, night_t) + golden_t * 0.14;
+    float high_strength_tod = mix(0.28, 0.44, night_t) + golden_t * 0.22;
+    lin *= mix(vec3(1.0), cool_shadow, shadow_t * shadow_strength_tod);
+    lin *= mix(vec3(1.0), warm_high, highlight_t * high_strength_tod);
+
+    // Subtle warm golden-hour atmospheric lift without washing out daytime skies.
+    lin *= mix(vec3(1.0), vec3(1.08, 0.99, 0.88), golden_t * 0.45);
 
     if (u_tone_mapping > 0.5) {
         // Filmic ACES-lite curve keeping deep blacks and silky rolled-off highlights.
