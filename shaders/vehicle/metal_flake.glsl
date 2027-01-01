@@ -5,7 +5,7 @@
 // tint, and crisp clearcoat Fresnel sheen while keeping dark tires/glass clean.
 // Strictly skips transparent / additive sprite quads (alpha <= 0.92).
 {
-    if (gl_FragColor.a > 0.92) {
+    if (gl_FragColor.a > 0.985) {
         bool igfx_veh_u = (u_igfxEnabled > 0.5);
         vec3 igfx_sun_col = igfx_veh_u ? u_igfxSunColor : vec3(1.0, 0.92, 0.78);
         vec3 igfx_sun_dir = igfx_veh_u ? normalize(u_igfxSunDir + vec3(0.0, 0.0, 0.0001))
