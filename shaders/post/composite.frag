@@ -140,58 +140,65 @@ void main() {
     }
 
     if (u_bloom_enabled > 0.5) {
+        // Creamy, band-free warm light scattering (matches SkyGFX Deferred atmosphere).
+        // Blend the bloom softly in warm amber-cream rather than a hard yellow halo.
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
-        float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.10;
-        color += bloom * (max(u_bloom_intensity, 0.0) * 0.18 * glare_boost);
+        float bloom_luma = dot(bloom, vec3(0.2126, 0.7152, 0.0722));
+        vec3 warm_haze = mix(bloom, vec3(bloom_luma) * vec3(1.12, 0.92, 0.68), 0.42);
+        // Compress peak bloom softly so streetlamps produce wide silky mist, never a ring.
+        warm_haze = warm_haze / (1.0 + warm_haze * 0.85);
+        float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.14;
+        color += warm_haze * (max(u_bloom_intensity, 0.0) * 0.52 * glare_boost);
     }
 
-    // Subtle contrast-adaptive sharpening (CAS-lite) so roads, palms, and vehicles look crisp.
+    // Minimal sharpening so the image stays filmic and soft like the reference.
     vec3 s_n = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0,  u_texel_size.y)).rgb);
     vec3 s_s = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0, -u_texel_size.y)).rgb);
     vec3 s_e = SanitizeColor(texture(u_scene_tex, v_uv + vec2( u_texel_size.x, 0.0)).rgb);
     vec3 s_w = SanitizeColor(texture(u_scene_tex, v_uv + vec2(-u_texel_size.x, 0.0)).rgb);
     vec3 blur_avg = (s_n + s_s + s_e + s_w) * 0.25;
-    vec3 detail = color - blur_avg;
-    color = max(color + detail * 0.18, vec3(0.0));
+    color = max(color + (color - blur_avg) * 0.05, vec3(0.0));
 
-    // Convert RenderWare sRGB-like scene to linear before exposure, warmth, and ACES-lite.
+    // Convert RenderWare sRGB-like scene to linear before exposure, grading, and ACES-lite.
     // Clamp away from 0.0 to avoid undefined pow(0.0, gamma) on strict Mali/Immortalis drivers.
     vec3 lin = pow(max(color, vec3(1e-5)), vec3(2.2));
-    vec3 warm_mul = vec3(1.0 + u_warmth * 0.45,
-                         1.0 + u_warmth * 0.12,
-                         1.0 - u_warmth * 0.40);
+    vec3 warm_mul = vec3(1.0 + u_warmth * 0.50,
+                         1.0 + u_warmth * 0.14,
+                         1.0 - u_warmth * 0.42);
     lin *= max(u_exposure, 0.05) * max(warm_mul, vec3(0.15));
 
-    // SkyGFX Deferred-style split-tone: subtle cool shadows (keeping blacks deep) + warm highlights.
+    // Deep slate-blue night shadows + warm amber lamp highlights (matching reference mood).
     float lin_lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    float shadow_t = 1.0 - smoothstep(0.02, 0.25, lin_lum);
-    float highlight_t = smoothstep(0.30, 1.05, lin_lum);
-    vec3 cool_shadow = vec3(0.92, 0.96, 1.04);
-    vec3 warm_high = vec3(1.06, 1.01, 0.92);
-    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.25);
-    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.30);
+    float shadow_t = 1.0 - smoothstep(0.015, 0.22, lin_lum);
+    float highlight_t = smoothstep(0.22, 0.95, lin_lum);
+    vec3 cool_shadow = vec3(0.78, 0.88, 1.12);
+    vec3 warm_high = vec3(1.12, 1.00, 0.82);
+    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.52);
+    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.40);
 
     if (u_tone_mapping > 0.5) {
-        // Filmic contrast + ACES-lite tone curve preserving deep nights and classic SA warmth.
+        // Filmic ACES-lite curve keeping deep blacks and silky rolled-off highlights.
         const float kWhiteScale = 1.0 / 0.965;
-        vec3 mapped = ACESLite(lin * 0.95) * kWhiteScale;
+        vec3 mapped = ACESLite(lin * 0.96) * kWhiteScale;
         color = pow(max(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     } else {
         color = pow(max(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     }
 
-    // Gentle S-curve contrast without lifting dark skies or blowing out whites.
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.12);
+    // Subtle filmic toe / contrast without crushing details.
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.15);
 
     float out_lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.08), vec3(0.0), vec3(1.0));
+    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.02), vec3(0.0), vec3(1.0));
 
-    // Very soft edge vignette (never creates bright corner seams).
+    // Gentle vignette matching moody night lens falloff.
     vec2 vig_uv = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(vig_uv, vig_uv) * 0.06;
-    color *= clamp(vig, 0.88, 1.0);
+    float vig = 1.0 - dot(vig_uv, vig_uv) * 0.10;
+    color *= clamp(vig, 0.82, 1.0);
 
-    // Smooth 8-bit dither to eliminate circular banding around night streetlamps.
-    float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
+    // Stronger triangular-like dither to wipe out any 8-bit banding in night fog/glow.
+    float n1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float n2 = fract(sin(dot(gl_FragCoord.xy + vec2(37.1, 17.3), vec2(12.9898, 78.233))) * 43758.5453);
+    float dither = (n1 + n2 - 1.0) * (2.0 / 255.0);
     fragColor = vec4(clamp(color + dither, vec3(0.0), vec3(1.0)), 1.0);
 }
