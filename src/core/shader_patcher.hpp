@@ -31,6 +31,7 @@ struct PatchOptions {
     const char* extra_fs_hook = nullptr;
     const char* water_fs_hook = nullptr;
     const char* foliage_vs_hook = nullptr;
+    const char* vehicle_fs_hook = nullptr;
 };
 
 /// Returns human-readable name for a ShaderKind ("Unknown", "World", etc.).

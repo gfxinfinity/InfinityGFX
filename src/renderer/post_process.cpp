@@ -210,6 +210,8 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.u_fxaa = glGetUniformLocation(prog, "u_fxaa");
     comp_u_.u_has_depth = glGetUniformLocation(prog, "u_has_depth");
     comp_u_.u_has_clouds = glGetUniformLocation(prog, "u_has_clouds");
+    comp_u_.u_clouds_live = glGetUniformLocation(prog, "u_clouds_live");
+    comp_u_.u_cloud_steps = glGetUniformLocation(prog, "u_cloud_steps");
     comp_u_.u_has_godrays = glGetUniformLocation(prog, "u_has_godrays");
     comp_u_.u_has_mist = glGetUniformLocation(prog, "u_has_mist");
     comp_u_.u_godrays_strength = glGetUniformLocation(prog, "u_godrays_strength");
@@ -535,6 +537,12 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
     }
     if (cu.u_has_clouds >= 0) {
         glUniform1f(cu.u_has_clouds, has_clouds ? 1.0f : 0.0f);
+    }
+    if (cu.u_clouds_live >= 0) {
+        glUniform1f(cu.u_clouds_live, cfg.clouds_enabled ? 1.0f : 0.0f);
+    }
+    if (cu.u_cloud_steps >= 0) {
+        glUniform1i(cu.u_cloud_steps, std::clamp(cfg.cloud_steps, 4, 24));
     }
     if (cu.u_has_godrays >= 0) {
         glUniform1f(cu.u_has_godrays, has_godrays ? 1.0f : 0.0f);

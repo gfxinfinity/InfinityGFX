@@ -890,6 +890,8 @@ void OnBeforeSwap(int width, int height) {
     if (reload_requested) {
         const std::string world_fs_hook = g_shader_mgr.LoadShaderText("world/faithful_lighting.glsl");
         g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.empty() ? nullptr : world_fs_hook.c_str());
+        const std::string vehicle_fs_hook = g_shader_mgr.LoadShaderText("vehicle/metal_flake.glsl");
+        g_shader_mgr.SetVehicleHook(vehicle_fs_hook.empty() ? nullptr : vehicle_fs_hook.c_str());
         g_water_foliage.ReloadHooks();
         g_shader_mgr.ReloadCustomShaders();
     }
@@ -927,6 +929,10 @@ ON_MOD_LOAD() {
         const std::string world_fs_hook = g_shader_mgr.LoadShaderText("world/faithful_lighting.glsl");
         if (!world_fs_hook.empty()) {
             g_shader_mgr.SetExtraHooks(nullptr, world_fs_hook.c_str());
+        }
+        const std::string vehicle_fs_hook = g_shader_mgr.LoadShaderText("vehicle/metal_flake.glsl");
+        if (!vehicle_fs_hook.empty()) {
+            g_shader_mgr.SetVehicleHook(vehicle_fs_hook.c_str());
         }
         g_post_process.Init(g_shader_mgr);
         g_shadow_pass.Init(g_shader_mgr);

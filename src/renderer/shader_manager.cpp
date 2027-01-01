@@ -188,6 +188,7 @@ std::string MakePatchCacheKey(uint32_t rq_flags,
                               const std::string& fs_hook,
                               const std::string& water_fs_hook,
                               const std::string& foliage_vs_hook,
+                              const std::string& vehicle_fs_hook,
                               const char* vs_src,
                               const char* fs_src) {
     const std::string vs(vs_src ? vs_src : "");
@@ -204,13 +205,15 @@ std::string MakePatchCacheKey(uint32_t rq_flags,
     h = Fnv1a64Update(h, "\x03", 1);
     h = Fnv1a64Update(h, foliage_vs_hook.data(), foliage_vs_hook.size());
     h = Fnv1a64Update(h, "\x04", 1);
-    h = Fnv1a64Update(h, vs.data(), vs.size());
+    h = Fnv1a64Update(h, vehicle_fs_hook.data(), vehicle_fs_hook.size());
     h = Fnv1a64Update(h, "\x05", 1);
+    h = Fnv1a64Update(h, vs.data(), vs.size());
+    h = Fnv1a64Update(h, "\x06", 1);
     h = Fnv1a64Update(h, fs.data(), fs.size());
 
     std::string key;
-    key.reserve(24u + vs.size() + fs.size() + vs_hook.size() + fs_hook.size() +
-                water_fs_hook.size() + foliage_vs_hook.size());
+    key.reserve(28u + vs.size() + fs.size() + vs_hook.size() + fs_hook.size() +
+                water_fs_hook.size() + foliage_vs_hook.size() + vehicle_fs_hook.size());
     key.append(reinterpret_cast<const char*>(&rq_flags), sizeof(rq_flags));
     key.append(reinterpret_cast<const char*>(&h), sizeof(h));
     key.append(vs_hook);
@@ -220,6 +223,8 @@ std::string MakePatchCacheKey(uint32_t rq_flags,
     key.append(water_fs_hook);
     key.push_back('\0');
     key.append(foliage_vs_hook);
+    key.push_back('\0');
+    key.append(vehicle_fs_hook);
     key.push_back('\0');
     key.append(vs);
     key.push_back('\0');
@@ -643,6 +648,11 @@ void ShaderManager::SetWaterFoliageHooks(const char* water_fs_hook, const char* 
     foliage_vs_hook_ = foliage_vs_hook ? foliage_vs_hook : "";
 }
 
+void ShaderManager::SetVehicleHook(const char* vehicle_fs_hook) {
+    std::lock_guard<std::mutex> lock(patch_mutex_);
+    vehicle_fs_hook_ = vehicle_fs_hook ? vehicle_fs_hook : "";
+}
+
 void ShaderManager::OnBuildSource(uint32_t rq_flags, const char** vs_src, const char** fs_src) {
     std::lock_guard<std::mutex> lock(patch_mutex_);
 
@@ -651,6 +661,7 @@ void ShaderManager::OnBuildSource(uint32_t rq_flags, const char** vs_src, const 
                                               extra_fs_hook_,
                                               water_fs_hook_,
                                               foliage_vs_hook_,
+                                              vehicle_fs_hook_,
                                               *vs_src,
                                               *fs_src);
     const auto cached = patched_cache_.find(key);
@@ -665,6 +676,7 @@ void ShaderManager::OnBuildSource(uint32_t rq_flags, const char** vs_src, const 
     opts.extra_fs_hook = extra_fs_hook_.empty() ? nullptr : extra_fs_hook_.c_str();
     opts.water_fs_hook = water_fs_hook_.empty() ? nullptr : water_fs_hook_.c_str();
     opts.foliage_vs_hook = foliage_vs_hook_.empty() ? nullptr : foliage_vs_hook_.c_str();
+    opts.vehicle_fs_hook = vehicle_fs_hook_.empty() ? nullptr : vehicle_fs_hook_.c_str();
 
     PatchResult res = PatchShaderSource(rq_flags, *vs_src, *fs_src, opts);
     if (!res.patched || res.vs.empty() || res.fs.empty()) {

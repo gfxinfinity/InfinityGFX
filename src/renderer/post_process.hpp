@@ -102,6 +102,8 @@ private:
         GLint u_fxaa = -1;
         GLint u_has_depth = -1;
         GLint u_has_clouds = -1;
+        GLint u_clouds_live = -1;
+        GLint u_cloud_steps = -1;
         GLint u_has_godrays = -1;
         GLint u_has_mist = -1;
         GLint u_godrays_strength = -1;

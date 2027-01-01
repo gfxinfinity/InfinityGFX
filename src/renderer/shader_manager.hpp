@@ -62,6 +62,9 @@ public:
     /// - `foliage_vs_hook` is injected ONLY into `ShaderKind::Foliage` vertex shaders.
     void SetWaterFoliageHooks(const char* water_fs_hook, const char* foliage_vs_hook);
 
+    /// Sets the ShaderKind::Vehicle metallic-flake clearcoat fragment hook snippet.
+    void SetVehicleHook(const char* vehicle_fs_hook);
+
     /// Detaches the active `RQShader::BuildSource` handler (hook becomes passthrough)
     /// and deletes cached GL programs if the owning EGL context is current.
     void Shutdown();
@@ -117,6 +120,7 @@ private:
     std::string extra_fs_hook_;
     std::string water_fs_hook_;
     std::string foliage_vs_hook_;
+    std::string vehicle_fs_hook_;
     // Node-based map guarantees pointer stability of PatchedPair::vs/fs c_str() across inserts.
     std::unordered_map<std::string, PatchedPair> patched_cache_;
 

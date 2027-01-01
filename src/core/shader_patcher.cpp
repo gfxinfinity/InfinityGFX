@@ -759,6 +759,10 @@ PatchResult PatchShaderSource(uint32_t rq_flags,
         options.water_fs_hook != nullptr &&
         options.water_fs_hook[0] != '\0') {
         fs_hook = options.water_fs_hook;
+    } else if (result.kind == ShaderKind::Vehicle &&
+               options.vehicle_fs_hook != nullptr &&
+               options.vehicle_fs_hook[0] != '\0') {
+        fs_hook = options.vehicle_fs_hook;
     }
 
     result.vs = PatchSingleStage(vs_src, result.kind, true, kVsHookMarker, vs_hook);

@@ -270,7 +270,7 @@ void MenuUI::Render(GraphicsConfig& cfg,
         ImGuiCond_FirstUseEver);
 
     bool window_open = true;
-    if (ImGui::Begin("InfinityGFX v1.1 (arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("InfinityGFX v1.2 (arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
         const float safe_ms = (std::isfinite(frame_ms) && frame_ms > 0.01f) ? frame_ms : 16.67f;
         const float fps = 1000.0f / safe_ms;
         ImGui::Text("FPS: %.1f (%.2f ms) | Preset: %s",

@@ -22,13 +22,20 @@ uniform float u_split_tone;
 uniform float u_fxaa;
 uniform float u_has_depth;
 uniform float u_has_clouds;
+uniform float u_clouds_live;
+uniform int u_cloud_steps;
 uniform float u_has_godrays;
 uniform float u_has_mist;
 uniform float u_godrays_strength;
 
 uniform vec3 u_igfxSunDir;
+uniform vec3 u_igfxSunColor;
+uniform vec3 u_igfxSkyTop;
 uniform vec3 u_igfxFogColor;
 uniform vec3 u_igfxSkyBottom;
+uniform vec3 u_igfxCamPos;
+uniform float u_igfxTime;
+uniform float u_igfxWind;
 uniform float u_igfxFarClip;
 uniform float u_igfxFoggynessSF;
 uniform float u_igfxSunGlare;
@@ -106,6 +113,115 @@ vec3 ACESLite(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3(0.0), vec3(1.0));
 }
 
+float CloudHash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float CloudNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = CloudHash(i);
+    float b = CloudHash(i + vec2(1.0, 0.0));
+    float c = CloudHash(i + vec2(0.0, 1.0));
+    float d = CloudHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float CloudFbm(vec2 p, int octaves) {
+    float v = 0.0;
+    float amp = 0.5;
+    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 6; ++i) {
+        if (i >= octaves) {
+            break;
+        }
+        v += amp * CloudNoise(p);
+        p = rot * p * 2.03 + vec2(1.7, 9.2);
+        amp *= 0.5;
+    }
+    return v;
+}
+
+// Live sky-only volumetric clouds for GraphicsThread when SceneDepth isn't attached.
+// Detects real sky pixels (day cyan/blue, golden sunset, or deep uniform night sky)
+// so clouds drift overhead without ever bleeding onto buildings, palms, cars, or HUD.
+float ComputeSkyMask(vec3 col, vec2 uv, vec3 fog_col, vec3 sky_top, vec3 sky_bot, float night_t, float golden_t) {
+    float horiz_fade = smoothstep(0.32, 0.58, uv.y);
+    if (horiz_fade <= 0.001) {
+        return 0.0;
+    }
+
+    // Distance to live timecyc sky gradient colors (normalized safely).
+    float d_top = length(col - sky_top);
+    float d_bot = length(col - sky_bot);
+    float d_fog = length(col - fog_col);
+    float d_sky = min(min(d_top, d_bot), d_fog);
+    float match_timecyc = 1.0 - smoothstep(0.14, 0.36, d_sky);
+
+    // Explicit daytime blue/cyan sky fallback (handles SA's vibrant cyan sky).
+    float is_blue_sky = smoothstep(0.12, 0.32, col.b - col.r) * smoothstep(0.30, 0.55, col.b);
+    // Explicit golden-hour sunset sky fallback.
+    float is_sunset_sky = golden_t * smoothstep(0.08, 0.28, col.r - col.b) * smoothstep(0.28, 0.55, col.r);
+    // Deep dark night sky fallback (avoiding HUD/building interiors by requiring very low luma).
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float is_night_sky = night_t * (1.0 - smoothstep(0.04, 0.14, luma)) * smoothstep(0.45, 0.68, uv.y);
+
+    float sky_match = max(max(match_timecyc, is_blue_sky), max(is_sunset_sky, is_night_sky));
+    return clamp(sky_match * horiz_fade, 0.0, 1.0);
+}
+
+vec4 EvalLiveVolumetricClouds(vec2 uv, vec3 sun_dir, vec3 sun_col, vec3 sky_top, vec3 sky_bot, float night_t, float golden_t) {
+    // Project upper-hemisphere sky ray onto a curved cloud dome so clouds look 3D and deep.
+    vec2 p = uv * 2.0 - 1.0;
+    float elev = max(uv.y - 0.28, 0.06);
+    float inv_elev = 1.0 / elev;
+    vec2 dome_uv = vec2(p.x * inv_elev * 0.92, inv_elev * 0.62);
+
+    float wind = clamp(u_igfxWind, 0.10, 2.5);
+    float drift_t = u_igfxTime * (0.014 + wind * 0.012) + (u_igfxCamPos.x * 0.00025);
+    vec2 cloud_uv = dome_uv + vec2(drift_t, u_igfxCamPos.y * 0.00025 + drift_t * 0.35);
+
+    int octaves = clamp(u_cloud_steps / 4, 3, 6);
+    float base = CloudFbm(cloud_uv * 1.15, octaves);
+    float detail = CloudFbm(cloud_uv * 2.85 + vec2(drift_t * 0.45, -drift_t * 0.20), max(octaves - 2, 2));
+    float shape = mix(base, detail, 0.32);
+
+    float coverage = mix(0.46, 0.38, clamp(wind * 0.35, 0.0, 1.0));
+    float density = smoothstep(coverage, 0.84, shape);
+    if (density <= 0.002) {
+        return vec4(0.0);
+    }
+
+    // Directional self-shadowing sample toward the sun for sculpted silver-lining edges.
+    vec2 sun_off = normalize(vec2(sun_dir.x, max(sun_dir.y, 0.25))) * 0.14;
+    float light_sample = CloudFbm((cloud_uv + sun_off) * 1.15, max(octaves - 1, 2));
+    float shadow = clamp(1.0 - smoothstep(0.32, 0.82, light_sample) * 0.85, 0.22, 1.0);
+    float silver = pow(clamp(1.0 - density * 0.7, 0.0, 1.0), 2.0) * (1.0 - night_t * 0.85);
+
+    // Time-of-day cloud lighting (crisp white/slate day, amber-orange sunset, moody navy night).
+    vec3 lit_day = mix(vec3(0.95, 0.96, 1.00), sun_col * 1.15, 0.35);
+    vec3 shade_day = mix(vec3(0.48, 0.56, 0.68), sky_top * 0.78, 0.40);
+    vec3 lit_golden = vec3(1.18, 0.76, 0.44);
+    vec3 shade_golden = vec3(0.42, 0.30, 0.38);
+    vec3 lit_night = vec3(0.16, 0.22, 0.34);
+    vec3 shade_night = vec3(0.05, 0.07, 0.12);
+
+    vec3 lit_col = mix(lit_day, lit_night, night_t);
+    lit_col = mix(lit_col, lit_golden, golden_t * 0.88);
+    vec3 shade_col = mix(shade_day, shade_night, night_t);
+    shade_col = mix(shade_col, shade_golden, golden_t * 0.80);
+
+    vec3 cloud_col = mix(shade_col, lit_col, shadow);
+    cloud_col += mix(sun_col, lit_golden, golden_t) * (silver * 0.28);
+
+    float horizon_soft = smoothstep(0.32, 0.62, uv.y);
+    float alpha = clamp(density * mix(0.82, 0.58, night_t) * horizon_soft, 0.0, 0.88);
+    return vec4(cloud_col, alpha);
+}
+
 void main() {
     vec3 color = SampleSceneFXAA(v_uv, u_texel_size);
 
@@ -135,23 +251,30 @@ void main() {
         }
     }
 
-    if (u_has_clouds > 0.5) {
-        vec4 clouds = texture(u_cloud_tex, v_uv);
-        float sky_mask = (u_has_depth > 0.5) ? smoothstep(0.998, 0.9998, raw_depth) : 1.0;
-        color = mix(color, max(clouds.rgb, vec3(0.0)), clamp(clouds.a, 0.0, 1.0) * sky_mask);
-    }
-
-    if (u_has_godrays > 0.5) {
-        vec3 godrays = SanitizeColor(texture(u_godray_tex, v_uv).rgb);
-        color += godrays * max(u_godrays_strength, 0.0);
-    }
-
     // Compute smooth time-of-day factors from live CTimeCycle sun elevation (GTA: SA Z-up).
     float sun_len = length(u_igfxSunDir);
     float sun_elev = (sun_len > 0.01) ? (u_igfxSunDir.z / sun_len) : -0.2;
     float night_t = 1.0 - smoothstep(-0.12, 0.14, sun_elev);
     float g_dist = (sun_elev - 0.14) / 0.18;
     float golden_t = exp(-(g_dist * g_dist));
+
+    if (u_has_clouds > 0.5) {
+        vec4 clouds = texture(u_cloud_tex, v_uv);
+        float sky_mask = (u_has_depth > 0.5) ? smoothstep(0.998, 0.9998, raw_depth) : 1.0;
+        color = mix(color, max(clouds.rgb, vec3(0.0)), clamp(clouds.a, 0.0, 1.0) * sky_mask);
+    } else if (u_clouds_live > 0.5) {
+        vec3 sun_n = (sun_len > 0.01) ? (u_igfxSunDir / sun_len) : vec3(0.4, 0.35, 0.84);
+        float sky_mask = ComputeSkyMask(color, v_uv, u_igfxFogColor, u_igfxSkyTop, u_igfxSkyBottom, night_t, golden_t);
+        if (sky_mask > 0.01) {
+            vec4 clouds = EvalLiveVolumetricClouds(v_uv, sun_n, u_igfxSunColor, u_igfxSkyTop, u_igfxSkyBottom, night_t, golden_t);
+            color = mix(color, max(clouds.rgb, vec3(0.0)), clouds.a * sky_mask);
+        }
+    }
+
+    if (u_has_godrays > 0.5) {
+        vec3 godrays = SanitizeColor(texture(u_godray_tex, v_uv).rgb);
+        color += godrays * max(u_godrays_strength, 0.0);
+    }
 
     if (u_bloom_enabled > 0.5) {
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.14;
