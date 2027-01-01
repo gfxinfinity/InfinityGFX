@@ -149,7 +149,7 @@ float CloudFbm(vec2 p, int octaves) {
 // Detects real sky pixels (day cyan/blue, golden sunset, or deep uniform night sky)
 // so clouds drift overhead without ever bleeding onto buildings, palms, cars, or HUD.
 float ComputeSkyMask(vec3 col, vec2 uv, vec3 fog_col, vec3 sky_top, vec3 sky_bot, float night_t, float golden_t) {
-    float horiz_fade = smoothstep(0.32, 0.58, uv.y);
+    float horiz_fade = smoothstep(0.56, 0.72, uv.y);
     if (horiz_fade <= 0.001) {
         return 0.0;
     }
@@ -217,7 +217,7 @@ vec4 EvalLiveVolumetricClouds(vec2 uv, vec3 sun_dir, vec3 sun_col, vec3 sky_top,
     vec3 cloud_col = mix(shade_col, lit_col, shadow);
     cloud_col += mix(sun_col, lit_golden, golden_t) * (silver * 0.28);
 
-    float horizon_soft = smoothstep(0.32, 0.62, uv.y);
+    float horizon_soft = smoothstep(0.56, 0.76, uv.y);
     float alpha = clamp(density * mix(0.82, 0.58, night_t) * horizon_soft, 0.0, 0.88);
     return vec4(cloud_col, alpha);
 }
