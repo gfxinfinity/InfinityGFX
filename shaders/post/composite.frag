@@ -176,13 +176,7 @@ void main() {
         color += tight_glow + mist_glow;
     }
 
-    // Minimal sharpening so the image stays filmic and soft like the reference.
-    vec3 s_n = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0,  u_texel_size.y)).rgb);
-    vec3 s_s = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0, -u_texel_size.y)).rgb);
-    vec3 s_e = SanitizeColor(texture(u_scene_tex, v_uv + vec2( u_texel_size.x, 0.0)).rgb);
-    vec3 s_w = SanitizeColor(texture(u_scene_tex, v_uv + vec2(-u_texel_size.x, 0.0)).rgb);
-    vec3 blur_avg = (s_n + s_s + s_e + s_w) * 0.25;
-    color = max(color + (color - blur_avg) * 0.05, vec3(0.0));
+    // No unsharp masking here so low-res GTA:SA textures (moon, distant signs) stay smooth.
 
     // Convert RenderWare sRGB-like scene to linear before exposure, grading, and ACES-lite.
     // Clamp away from 0.0 to avoid undefined pow(0.0, gamma) on strict Mali/Immortalis drivers.

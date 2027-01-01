@@ -19,7 +19,8 @@ vec3 SanitizeColor(vec3 c) {
 
 vec3 SoftThreshold(vec3 col, float thresh) {
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float knee = max(thresh * 0.5, 0.05);
+    // Wide smooth knee eliminates sharp circular edges around streetlamps and coronas.
+    float knee = max(thresh * 0.85, 0.12);
     float soft = lum - thresh + knee;
     soft = clamp(soft, 0.0, 2.0 * knee);
     soft = (soft * soft) / (4.0 * knee + 1e-5);
