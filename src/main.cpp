@@ -402,6 +402,9 @@ bool SaveConfigToDisk(const igfx::GraphicsConfig& cfg_to_save) {
 }
 
 void OnSceneBegin() {
+    // Record that RenderScene executed (even on main game thread) so GraphicsThread
+    // skips PostProcess automatically on pause map, main menu, and loading screens.
+    g_last_render_scene_ms.store(NowSteadyMs(), std::memory_order_relaxed);
     const EGLContext cur_ctx = eglGetCurrentContext();
     if (cur_ctx == EGL_NO_CONTEXT) {
         return;
@@ -520,6 +523,13 @@ void OnGrassScope(bool active) {
 }
 
 std::atomic<bool> g_scene_composited_this_frame{false};
+std::atomic<int64_t> g_last_render_scene_ms{0};
+
+int64_t NowSteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 GLuint g_bb_copy_fbo = 0;
 GLuint g_bb_copy_tex = 0;
 int g_bb_copy_w = 0;
@@ -746,7 +756,9 @@ void OnBeforeSwap(int width, int height) {
     // GraphicsThread. When the main-thread scene hooks couldn't bind SceneFBO, run our
     // ES 3.0+ post-process pipeline directly here on GraphicsThread right before swap.
     const bool already_composited = g_scene_composited_this_frame.exchange(false, std::memory_order_relaxed);
-    if (!already_composited && cur_ctx != EGL_NO_CONTEXT && width > 0 && height > 0) {
+    const int64_t last_scene_ms = g_last_render_scene_ms.load(std::memory_order_relaxed);
+    const bool scene_recently_active = (last_scene_ms > 0) && ((NowSteadyMs() - last_scene_ms) <= 250);
+    if (!already_composited && scene_recently_active && cur_ctx != EGL_NO_CONTEXT && width > 0 && height > 0) {
         const igfx::GLCaps& caps = igfx::GetGLCaps();
         if (caps.major_version >= 3) {
             igfx::GLStateGuard pp_guard;

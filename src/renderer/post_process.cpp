@@ -360,9 +360,9 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
                 glUniform1i(du.u_tex, 0);
             }
             if (du.u_threshold >= 0) {
-                // Lower threshold on RGBA8 backbuffer path so streetlamps, headlights,
-                // neon billboards, and bright daylight skies bloom smoothly.
-                const float bloom_thresh = (allow_depth_passes && fbos.IsHDR()) ? 0.80f : 0.50f;
+                // High threshold on RGBA8 backbuffer keeps roads/sand/menus clean
+                // while allowing streetlamps, sun glints, and headlights to bloom.
+                const float bloom_thresh = (allow_depth_passes && fbos.IsHDR()) ? 0.85f : 0.76f;
                 glUniform1f(du.u_threshold, bloom_thresh);
             }
 
@@ -402,7 +402,7 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
                     glUniform1i(uu.u_tex, 0);
                 }
                 if (uu.u_scatter >= 0) {
-                    glUniform1f(uu.u_scatter, 0.78f);
+                    glUniform1f(uu.u_scatter, 0.62f);
                 }
 
                 for (int i = built_mips - 1; i >= 1; --i) {
