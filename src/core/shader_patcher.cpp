@@ -694,10 +694,14 @@ ShaderKind ClassifyShader(uint32_t rq_flags, const char* vs_src, const char* fs_
     }
 
     // 6. World (general lit/fogged 3D shader)
-    static constexpr const char* kWorldSamplerHints[] = {"Sampler0"};
-    static constexpr const char* kWorldXformHints[] = {"Proj", "View", "Model"};
+    // Match both synthetic/generic RenderWare names (Sampler0) and verified
+    // GTA:SA Android v2.10 Mobile ES 1.00 names (Diffuse, Out_FogAmt, FogColor).
+    static constexpr const char* kWorldSamplerHints[] = {"Sampler0", "Diffuse"};
+    static constexpr const char* kWorldXformHints[] = {
+        "Proj", "View", "Model", "Out_FogAmt", "FogColor"
+    };
     if (ContainsRaw(fs_src, "gl_FragColor") &&
-        ContainsAny(vs_src, fs_src, kWorldSamplerHints, 1) &&
+        ContainsAny(vs_src, fs_src, kWorldSamplerHints, sizeof(kWorldSamplerHints) / sizeof(kWorldSamplerHints[0])) &&
         ContainsAny(vs_src, fs_src, kWorldXformHints, sizeof(kWorldXformHints) / sizeof(kWorldXformHints[0]))) {
         return ShaderKind::World;
     }
