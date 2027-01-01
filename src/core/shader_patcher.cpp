@@ -763,6 +763,9 @@ PatchResult PatchShaderSource(uint32_t rq_flags,
                options.vehicle_fs_hook != nullptr &&
                options.vehicle_fs_hook[0] != '\0') {
         fs_hook = options.vehicle_fs_hook;
+    } else if (result.kind == ShaderKind::Sky || result.kind == ShaderKind::Foliage) {
+        // Never inject world lighting hooks into sky domes, clouds, or alpha-cutout foliage.
+        fs_hook = nullptr;
     }
 
     result.vs = PatchSingleStage(vs_src, result.kind, true, kVsHookMarker, vs_hook);
