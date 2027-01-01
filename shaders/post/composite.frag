@@ -101,6 +101,14 @@ vec3 ACESLite(vec3 x) {
 
 void main() {
     vec3 color = SampleSceneFXAA(v_uv, u_texel_size);
+    vec3 raw_scene = color;
+
+    // Mask out HUD corners (minimap/radar, clock/money/weapon icon, touch buttons)
+    // on the GraphicsThread backbuffer path so 2D UI stays 100% untouched.
+    float radar_mask = smoothstep(0.20, 0.25, v_uv.x) + (1.0 - smoothstep(0.56, 0.62, v_uv.y));
+    float status_mask = (1.0 - smoothstep(0.75, 0.80, v_uv.x)) + (1.0 - smoothstep(0.66, 0.72, v_uv.y));
+    float btn_mask = (1.0 - smoothstep(0.83, 0.88, v_uv.x)) + smoothstep(0.55, 0.61, v_uv.y);
+    float hud_safe = clamp(min(min(radar_mask, status_mask), btn_mask), 0.0, 1.0);
 
     float raw_depth = 1.0;
     if (u_has_depth > 0.5) {
@@ -140,13 +148,6 @@ void main() {
     }
 
     if (u_bloom_enabled > 0.5) {
-        // Mask out HUD corners (minimap, clock/money/weapon icon, touch buttons)
-        // on the GraphicsThread backbuffer path so 2D UI stays crisp without bloom halos.
-        float radar_mask = smoothstep(0.18, 0.23, v_uv.x) + (1.0 - smoothstep(0.60, 0.66, v_uv.y));
-        float status_mask = (1.0 - smoothstep(0.76, 0.81, v_uv.x)) + (1.0 - smoothstep(0.68, 0.74, v_uv.y));
-        float btn_mask = (1.0 - smoothstep(0.84, 0.89, v_uv.x)) + smoothstep(0.54, 0.60, v_uv.y);
-        float hud_safe = clamp(min(min(radar_mask, status_mask), btn_mask), 0.0, 1.0);
-
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.12;
         color += bloom * (max(u_bloom_intensity, 0.0) * 0.35 * glare_boost * hud_safe);
@@ -199,7 +200,11 @@ void main() {
     float vig = 1.0 - dot(vig_uv, vig_uv) * 0.07;
     color *= clamp(vig, 0.84, 1.0);
 
+    // Blend back untouched original UI inside HUD corners (zero bloom, contrast,
+    // sharpening, or vignette on minimap, clock/money/weapon icon, and touch buttons).
+    color = mix(raw_scene, color, hud_safe);
+
     // Subtle 8-bit dither to prevent gradient banding in dusk/dawn skies.
     float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    fragColor = vec4(clamp(color + dither, vec3(0.0), vec3(1.0)), 1.0);
+    fragColor = vec4(clamp(color + dither * hud_safe, vec3(0.0), vec3(1.0)), 1.0);
 }
