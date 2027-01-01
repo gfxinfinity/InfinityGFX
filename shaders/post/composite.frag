@@ -179,28 +179,29 @@ void main() {
     lin *= max(u_exposure, 0.05) * max(warm_mul, vec3(0.15));
 
     // Deep slate-blue night shadows + warm amber lamp highlights (matching reference mood).
+    // Lift mid-darks just slightly so CJ's face and palm silhouettes stay readable.
     float lin_lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    float shadow_t = 1.0 - smoothstep(0.015, 0.22, lin_lum);
+    float shadow_t = 1.0 - smoothstep(0.012, 0.24, lin_lum);
     float highlight_t = smoothstep(0.22, 0.95, lin_lum);
-    vec3 cool_shadow = vec3(0.78, 0.88, 1.12);
-    vec3 warm_high = vec3(1.12, 1.00, 0.82);
-    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.52);
-    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.40);
+    vec3 cool_shadow = vec3(0.84, 0.93, 1.15);
+    vec3 warm_high = vec3(1.14, 1.01, 0.82);
+    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.46);
+    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.44);
 
     if (u_tone_mapping > 0.5) {
         // Filmic ACES-lite curve keeping deep blacks and silky rolled-off highlights.
         const float kWhiteScale = 1.0 / 0.965;
-        vec3 mapped = ACESLite(lin * 0.96) * kWhiteScale;
+        vec3 mapped = ACESLite(lin * 1.00) * kWhiteScale;
         color = pow(max(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     } else {
         color = pow(max(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     }
 
-    // Subtle filmic toe / contrast without crushing details.
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.15);
+    // Subtle filmic toe / contrast without crushing faces or dark street details.
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.12);
 
     float out_lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.02), vec3(0.0), vec3(1.0));
+    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.06), vec3(0.0), vec3(1.0));
 
     // Gentle vignette matching moody night lens falloff.
     vec2 vig_uv = v_uv * 2.0 - 1.0;

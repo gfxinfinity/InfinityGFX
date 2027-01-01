@@ -17,12 +17,13 @@
     float igfx_fog_fade = smoothstep(0.05, 0.26, igfx_fog_dist);
 
     // Hemisphere ambient: cool sky fill in shadowed midtones + warm ground bounce.
-    vec3 igfx_sky_amb = mix(igfx_amb_col, vec3(0.38, 0.50, 0.72), 0.40);
-    vec3 igfx_ground_amb = igfx_amb_col * vec3(1.12, 0.98, 0.82);
-    vec3 igfx_hemi = mix(igfx_ground_amb, igfx_sky_amb, 0.48);
+    vec3 igfx_sky_amb = mix(igfx_amb_col, vec3(0.42, 0.54, 0.78), 0.42);
+    vec3 igfx_ground_amb = igfx_amb_col * vec3(1.14, 1.00, 0.84);
+    vec3 igfx_hemi = mix(igfx_ground_amb, igfx_sky_amb, 0.50);
+    // Keep very dark sky pure while gently lifting CJ, peds, and dark street details.
     float igfx_shadow_mask = (1.0 - smoothstep(0.16, 0.68, igfx_luma)) *
-                             smoothstep(0.02, 0.10, igfx_luma);
-    igfx_col += igfx_col * igfx_hemi * (0.34 * igfx_shadow_mask * igfx_fog_fade);
+                             smoothstep(0.012, 0.085, igfx_luma);
+    igfx_col += igfx_col * igfx_hemi * (0.40 * igfx_shadow_mask * igfx_fog_fade);
 
     // Warm sun rim + specular lift on bright surfaces and vehicle paint.
     float igfx_rim_mask = smoothstep(0.30, 0.76, igfx_luma) *
