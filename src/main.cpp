@@ -401,6 +401,14 @@ bool SaveConfigToDisk(const igfx::GraphicsConfig& cfg_to_save) {
     return true;
 }
 
+std::atomic<int64_t> g_last_render_scene_ms{0};
+
+int64_t NowSteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 void OnSceneBegin() {
     // Record that RenderScene executed (even on main game thread) so GraphicsThread
     // skips PostProcess automatically on pause map, main menu, and loading screens.
@@ -523,13 +531,6 @@ void OnGrassScope(bool active) {
 }
 
 std::atomic<bool> g_scene_composited_this_frame{false};
-std::atomic<int64_t> g_last_render_scene_ms{0};
-
-int64_t NowSteadyMs() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
 GLuint g_bb_copy_fbo = 0;
 GLuint g_bb_copy_tex = 0;
 int g_bb_copy_w = 0;
