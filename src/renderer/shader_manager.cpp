@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -226,13 +227,13 @@ std::string MakePatchCacheKey(uint32_t rq_flags,
     return key;
 }
 
-void HookOf_RQShader_BuildSource(uint32_t flags, const char** vs_src, const char** fs_src) {
+void HookOf_RQShader_BuildSource(uint32_t flags, const char** fs_src, const char** vs_src) {
     if (!orig_RQShader_BuildSource) {
         return;
     }
-    orig_RQShader_BuildSource(flags, vs_src, fs_src);
+    orig_RQShader_BuildSource(flags, fs_src, vs_src);
 
-    if (!vs_src || !fs_src || !*vs_src || !*fs_src) {
+    if (!fs_src || !vs_src || !*fs_src || !*vs_src) {
         return;
     }
 
@@ -241,7 +242,21 @@ void HookOf_RQShader_BuildSource(uint32_t flags, const char** vs_src, const char
         effective_flags |= kIgfxFlagFoliage;
     }
 
-    ShaderManager::PatchCallbackBridge(effective_flags, vs_src, fs_src);
+    // Verified from GTASA 2.10 RQ_Command_rqBuildShader crash dump:
+    // RQShader::BuildSource(flags, pixelOut, vertexOut) outputs FS first, VS second.
+    // Guard stage roles before patching so a fragment hook can never enter a VS.
+    const bool first_is_fs = (std::strstr(*fs_src, "gl_FragColor") != nullptr);
+    const bool second_is_vs = (std::strstr(*vs_src, "gl_Position") != nullptr);
+    if (first_is_fs && second_is_vs) {
+        ShaderManager::PatchCallbackBridge(effective_flags, vs_src, fs_src);
+        return;
+    }
+    const bool first_is_vs = (std::strstr(*fs_src, "gl_Position") != nullptr);
+    const bool second_is_fs = (std::strstr(*vs_src, "gl_FragColor") != nullptr);
+    if (first_is_vs && second_is_fs) {
+        ShaderManager::PatchCallbackBridge(effective_flags, fs_src, vs_src);
+        return;
+    }
 }
 
 }  // namespace

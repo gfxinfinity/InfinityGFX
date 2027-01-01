@@ -21,7 +21,8 @@
         float igfx_sun_elev = clamp(u_igfxSunDir.z * 2.2 + 0.2, 0.0, 1.0);
         float igfx_rim_mask = smoothstep(0.32, 0.78, igfx_luma) *
                               (1.0 - smoothstep(0.82, 1.0, igfx_luma));
-        float igfx_spec_mask = pow(clamp(igfx_luma, 0.0, 1.0), 3.0) *
+        float igfx_luma_c = clamp(igfx_luma, 0.0, 1.0);
+        float igfx_spec_mask = (igfx_luma_c * igfx_luma_c * igfx_luma_c) *
                                smoothstep(0.55, 0.95, igfx_luma);
 
         vec3 igfx_warm_sun = mix(u_igfxSunColor, vec3(1.0, 0.90, 0.74), 0.35);
