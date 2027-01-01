@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -524,6 +525,11 @@ int g_bb_copy_w = 0;
 int g_bb_copy_h = 0;
 EGLContext g_bb_copy_ctx = EGL_NO_CONTEXT;
 bool g_logged_bb_fallback = false;
+GLenum g_last_copy_err = GL_NO_ERROR;
+GLenum g_last_pp_err = GL_NO_ERROR;
+uint32_t g_pp_frames = 0;
+uint32_t g_scene_gl_frames = 0;
+const char* g_last_path_name = "Init";
 
 void DestroyBackbufferCopy() {
     const EGLContext cur_ctx = eglGetCurrentContext();
@@ -629,6 +635,8 @@ void OnSceneEndBefore2D() {
         g_post_process.SetOptionalPasses(g_sky_clouds.CloudTexture(), g_sky_clouds.GodRayTexture());
         g_post_process.Render(g_fbo_mgr, g_frame_state, cfg_copy, vp_w, vp_h);
         g_scene_composited_this_frame.store(true, std::memory_order_relaxed);
+        ++g_scene_gl_frames;
+        g_last_path_name = "SceneFBO";
         return;
     }
 
@@ -731,6 +739,7 @@ void OnBeforeSwap(int width, int height) {
                 glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
                 const GLenum copy_err = glGetError();
+                g_last_copy_err = copy_err;
                 if (copy_err == GL_NO_ERROR) {
                     const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
                     g_frame_state = fs;
@@ -747,7 +756,11 @@ void OnBeforeSwap(int width, int height) {
                         width,
                         height,
                         false);
+                    g_last_pp_err = glGetError();
+                    ++g_pp_frames;
+                    g_last_path_name = "GraphicsThreadBB";
                 } else if (logger) {
+                    g_last_path_name = "CopyErr";
                     static bool logged_copy_err = false;
                     if (!logged_copy_err) {
                         logger->Error("InfinityGFX: glCopyTexSubImage2D failed (err=0x%x); skipping PostProcess",
@@ -780,7 +793,30 @@ void OnBeforeSwap(int width, int height) {
     cbs.on_reload_shaders = [&reload_requested]() { reload_requested = true; };
     cbs.on_save_config = [&save_requested]() { save_requested = true; };
 
-    g_menu.Render(cfg_local, g_smoothed_frame_ms, width, height, cbs);
+    char status_buf[320];
+    const igfx::GLCaps& diag_caps = igfx::GetGLCaps();
+    std::snprintf(
+        status_buf,
+        sizeof(status_buf),
+        "GLES %d.%d | Path: %s | Frames: pp=%u sc=%u\nFBO: %s (%dx%d) | CopyErr=0x%x PPErr=0x%x\nProgs: comp=%u down=%u up=%u | Exp=%.2f Warm=%.2f Sat=%.2f",
+        diag_caps.major_version,
+        diag_caps.minor_version,
+        g_last_path_name,
+        g_pp_frames,
+        g_scene_gl_frames,
+        g_fbo_mgr.IsSceneReady() ? "OK" : "NO",
+        width,
+        height,
+        static_cast<unsigned int>(g_last_copy_err),
+        static_cast<unsigned int>(g_last_pp_err),
+        static_cast<unsigned int>(g_post_process.LastCompositeProgram()),
+        static_cast<unsigned int>(g_post_process.LastBloomDownProgram()),
+        static_cast<unsigned int>(g_post_process.LastBloomUpProgram()),
+        static_cast<double>(cfg_local.exposure),
+        static_cast<double>(cfg_local.warmth),
+        static_cast<double>(cfg_local.saturation));
+
+    g_menu.Render(cfg_local, g_smoothed_frame_ms, width, height, cbs, status_buf);
 
     {
         std::lock_guard<std::mutex> lock(g_config_mutex);

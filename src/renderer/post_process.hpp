@@ -55,6 +55,11 @@ public:
                            int backbuffer_h,
                            bool allow_depth_passes);
 
+    /// Returns the last compiled GL program IDs (0 means missing/failed compile).
+    GLuint LastCompositeProgram() const { return last_composite_prog_; }
+    GLuint LastBloomDownProgram() const { return last_bloom_down_prog_; }
+    GLuint LastBloomUpProgram() const { return last_bloom_up_prog_; }
+
     /// Releases owned GL resources (VAO and fallback program) if the owning EGL
     /// context is current, otherwise drops handles safely.
     void Shutdown();
@@ -119,6 +124,9 @@ private:
     GLuint fallback_prog_ = 0;
     GLint fallback_tex_loc_ = -1;
     bool fallback_failed_ = false;
+    GLuint last_composite_prog_ = 0;
+    GLuint last_bloom_down_prog_ = 0;
+    GLuint last_bloom_up_prog_ = 0;
 
     GLuint cached_depth_fbo_ = 0;
     GLuint cached_depth_obj_ = 0;

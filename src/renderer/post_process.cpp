@@ -331,6 +331,7 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
                                                                     "post/fullscreen.vert",
                                                                     "post/composite.frag")
                                       : 0;
+    last_composite_prog_ = composite_prog;
     if (composite_prog == 0) {
         if (allow_depth_passes) {
             FallbackBlit(fbos, target_fbo, vp_x, vp_y, vp_w, vp_h);
@@ -347,6 +348,8 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
             "post_bloom_down", "post/fullscreen.vert", "post/bloom_down.frag");
         const GLuint up_prog = shaders_->GetOrBuildProgram(
             "post_bloom_up", "post/fullscreen.vert", "post/bloom_up.frag");
+        last_bloom_down_prog_ = down_prog;
+        last_bloom_up_prog_ = up_prog;
 
         if (down_prog != 0 && up_prog != 0) {
             const BloomDownUniforms& du = GetDownUniforms(down_prog);

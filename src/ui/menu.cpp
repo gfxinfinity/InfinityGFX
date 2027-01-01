@@ -219,7 +219,8 @@ void MenuUI::Render(GraphicsConfig& cfg,
                     float frame_ms,
                     int screen_w,
                     int screen_h,
-                    const MenuCallbacks& cbs) {
+                    const MenuCallbacks& cbs,
+                    const char* status_text) {
 #if !defined(INFINITYGFX_HAS_IMGUI)
     (void)cfg;
     (void)frame_ms;
@@ -276,6 +277,9 @@ void MenuUI::Render(GraphicsConfig& cfg,
                     static_cast<double>(fps),
                     static_cast<double>(safe_ms),
                     PresetName(cfg.preset));
+        if (status_text && status_text[0] != '\0') {
+            ImGui::TextWrapped("%s", status_text);
+        }
         ImGui::Separator();
 
         // Preset selector buttons

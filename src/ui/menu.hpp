@@ -57,7 +57,8 @@ public:
                 float frame_ms,
                 int screen_w,
                 int screen_h,
-                const MenuCallbacks& cbs);
+                const MenuCallbacks& cbs,
+                const char* status_text = nullptr);
 
     bool IsOpen() const;
 
