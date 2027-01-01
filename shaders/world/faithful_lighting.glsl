@@ -1,34 +1,42 @@
 // @snippet
-// Faithful San Andreas lighting enhancement (ES 1.00 compatible fragment hook)
+// Faithful San Andreas lighting enhancement (ES 1.00 compatible fragment hook).
+// Uses live u_igfx* uniforms when uploaded; falls back cleanly to faithful
+// daylight/atmosphere defaults so patched world/vehicle/ped shaders always light up.
 {
-    if (u_igfxEnabled > 0.5) {
-        vec3 igfx_col = max(gl_FragColor.rgb, vec3(0.0));
-        float igfx_luma = dot(igfx_col, vec3(0.299, 0.587, 0.114));
+    bool igfx_has_uniforms = (u_igfxEnabled > 0.5);
+    vec3 igfx_sun_col = igfx_has_uniforms ? u_igfxSunColor : vec3(1.0, 0.91, 0.76);
+    vec3 igfx_amb_col = igfx_has_uniforms ? u_igfxAmbientColor : vec3(0.32, 0.42, 0.62);
+    vec3 igfx_fog_col = igfx_has_uniforms ? u_igfxFogColor : vec3(0.62, 0.78, 0.88);
+    float igfx_sun_elev = igfx_has_uniforms ? clamp(u_igfxSunDir.z * 2.2 + 0.2, 0.0, 1.0) : 0.78;
 
-        // Fade out enhancement on heavily fogged or sky pixels to avoid double-fogging.
-        float igfx_fog_dist = length(igfx_col - u_igfxFogColor);
-        float igfx_fog_fade = smoothstep(0.04, 0.24, igfx_fog_dist);
+    vec3 igfx_col = max(gl_FragColor.rgb, vec3(0.0));
+    float igfx_luma = dot(igfx_col, vec3(0.299, 0.587, 0.114));
 
-        // Subtle hemisphere ambient: warm ground bounce + cool sky fill in shadowed tones.
-        vec3 igfx_sky_amb = mix(u_igfxAmbientColor, vec3(0.42, 0.52, 0.70), 0.35);
-        vec3 igfx_ground_amb = u_igfxAmbientColor * vec3(1.06, 0.98, 0.88);
-        vec3 igfx_hemi = mix(igfx_ground_amb, igfx_sky_amb, 0.45);
-        float igfx_shadow_mask = (1.0 - smoothstep(0.14, 0.70, igfx_luma)) *
-                                 smoothstep(0.015, 0.08, igfx_luma);
-        igfx_col += igfx_col * igfx_hemi * (0.14 * igfx_shadow_mask * igfx_fog_fade);
+    // Fade out enhancement on heavily fogged or sky pixels to avoid double-fogging.
+    float igfx_fog_dist = length(igfx_col - igfx_fog_col);
+    float igfx_fog_fade = smoothstep(0.05, 0.26, igfx_fog_dist);
 
-        // Warm sun rim + gentle specular lift for daytime surfaces and vehicle gloss.
-        float igfx_sun_elev = clamp(u_igfxSunDir.z * 2.2 + 0.2, 0.0, 1.0);
-        float igfx_rim_mask = smoothstep(0.32, 0.78, igfx_luma) *
-                              (1.0 - smoothstep(0.82, 1.0, igfx_luma));
-        float igfx_luma_c = clamp(igfx_luma, 0.0, 1.0);
-        float igfx_spec_mask = (igfx_luma_c * igfx_luma_c * igfx_luma_c) *
-                               smoothstep(0.55, 0.95, igfx_luma);
+    // Hemisphere ambient: cool sky fill in shadowed midtones + warm ground bounce.
+    vec3 igfx_sky_amb = mix(igfx_amb_col, vec3(0.38, 0.50, 0.72), 0.40);
+    vec3 igfx_ground_amb = igfx_amb_col * vec3(1.12, 0.98, 0.82);
+    vec3 igfx_hemi = mix(igfx_ground_amb, igfx_sky_amb, 0.48);
+    float igfx_shadow_mask = (1.0 - smoothstep(0.16, 0.68, igfx_luma)) *
+                             smoothstep(0.02, 0.10, igfx_luma);
+    igfx_col += igfx_col * igfx_hemi * (0.26 * igfx_shadow_mask * igfx_fog_fade);
 
-        vec3 igfx_warm_sun = mix(u_igfxSunColor, vec3(1.0, 0.90, 0.74), 0.35);
-        igfx_col += igfx_warm_sun * (0.045 * igfx_rim_mask * igfx_sun_elev * igfx_fog_fade);
-        igfx_col += u_igfxSunColor * (0.075 * igfx_spec_mask * igfx_sun_elev * igfx_fog_fade);
+    // Warm sun rim + specular lift on bright surfaces and vehicle paint.
+    float igfx_rim_mask = smoothstep(0.30, 0.76, igfx_luma) *
+                          (1.0 - smoothstep(0.84, 1.0, igfx_luma));
+    float igfx_luma_c = clamp(igfx_luma, 0.0, 1.0);
+    float igfx_spec_mask = (igfx_luma_c * igfx_luma_c * igfx_luma_c) *
+                           smoothstep(0.50, 0.92, igfx_luma);
 
-        gl_FragColor.rgb = igfx_col;
-    }
+    vec3 igfx_warm_sun = mix(igfx_sun_col, vec3(1.0, 0.88, 0.68), 0.40);
+    igfx_col += igfx_warm_sun * (0.095 * igfx_rim_mask * igfx_sun_elev * igfx_fog_fade);
+    igfx_col += igfx_sun_col * (0.14 * igfx_spec_mask * igfx_sun_elev * igfx_fog_fade);
+
+    // Subtle rich contrast on world albedo (keeps classic SA palette faithful).
+    igfx_col = mix(igfx_col, igfx_col * igfx_col * (3.0 - 2.0 * igfx_col), 0.14 * igfx_fog_fade);
+
+    gl_FragColor.rgb = igfx_col;
 }

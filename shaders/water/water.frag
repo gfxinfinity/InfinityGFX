@@ -3,17 +3,25 @@
 // Dual-layer animated ripples, Schlick Fresnel (F0=0.02), crisp sun specular glint,
 // and TBDR-safe depth absorption & clamped refraction using resolved SceneCopy textures.
 {
-    if (u_igfxEnabled > 0.5) {
-        vec2 igfx_inv_res = 1.0 / max(u_igfxResolution, vec2(1.0));
-        vec2 igfx_screen_uv = clamp(gl_FragCoord.xy * igfx_inv_res, vec2(0.001), vec2(0.999));
+    vec2 igfx_res = (u_igfxResolution.x > 1.0 && u_igfxResolution.y > 1.0)
+                        ? u_igfxResolution
+                        : vec2(2374.0, 1080.0);
+    vec2 igfx_inv_res = 1.0 / igfx_res;
+    vec2 igfx_screen_uv = clamp(gl_FragCoord.xy * igfx_inv_res, vec2(0.001), vec2(0.999));
 
-        vec2 igfx_wave_coord = igfx_screen_uv * vec2(14.0, 9.0) + u_igfxCamPos.xy * 0.035;
+    vec2 igfx_wave_coord = igfx_screen_uv * vec2(14.0, 9.0) + u_igfxCamPos.xy * 0.035;
 #ifdef IGFX_HAS_OUT_TEX0
-        igfx_wave_coord = Out_Tex0 * 6.5 + u_igfxCamPos.xy * 0.025;
+    igfx_wave_coord = Out_Tex0 * 6.5 + u_igfxCamPos.xy * 0.025;
 #endif
 
-        float igfx_wind_fac = clamp(u_igfxWind, 0.0, 2.5);
-        float igfx_t = u_igfxTime * (0.45 + igfx_wind_fac * 0.35);
+    bool igfx_has_u = (u_igfxEnabled > 0.5);
+    float igfx_wind_fac = igfx_has_u ? clamp(u_igfxWind, 0.0, 2.5) : 0.45;
+    float igfx_t = igfx_has_u ? (u_igfxTime * (0.45 + igfx_wind_fac * 0.35)) : 0.0;
+    vec3 igfx_sun_col = igfx_has_u ? u_igfxSunColor : vec3(1.0, 0.92, 0.78);
+    vec3 igfx_amb_col = igfx_has_u ? u_igfxAmbientColor : vec3(0.28, 0.42, 0.60);
+    vec3 igfx_sky_top = igfx_has_u ? u_igfxSkyTop : vec3(0.18, 0.52, 0.85);
+    vec3 igfx_sky_bot = igfx_has_u ? u_igfxSkyBottom : vec3(0.58, 0.84, 0.95);
+    vec3 igfx_raw_sun = igfx_has_u ? u_igfxSunDir : vec3(0.42, 0.35, 0.84);
 
         // Layer 1: primary swell ripples
         vec2 igfx_p1 = igfx_wave_coord * 1.35 + vec2(igfx_t * 0.31, igfx_t * 0.19);
@@ -48,16 +56,16 @@
         // Sky dome reflection
         vec3 igfx_refl_dir = reflect(-igfx_view_dir, igfx_normal);
         float igfx_sky_t = clamp(igfx_refl_dir.z * 0.85 + 0.15, 0.0, 1.0);
-        vec3 igfx_sky_refl = mix(u_igfxSkyBottom, u_igfxSkyTop, igfx_sky_t);
+        vec3 igfx_sky_refl = mix(igfx_sky_bot, igfx_sky_top, igfx_sky_t);
 
         // Crisp sun specular glint + broader water sheen
-        vec3 igfx_sun_dir = normalize(u_igfxSunDir + vec3(0.0, 0.0, 0.0001));
+        vec3 igfx_sun_dir = normalize(igfx_raw_sun + vec3(0.0, 0.0, 0.0001));
         vec3 igfx_half_vec = normalize(igfx_sun_dir + igfx_view_dir);
         float igfx_ndoth = max(dot(igfx_normal, igfx_half_vec), 0.0);
         float igfx_sun_elev = clamp(igfx_sun_dir.z * 3.0 + 0.15, 0.0, 1.0);
         float igfx_spec_crisp = pow(igfx_ndoth, 180.0) * 1.15;
         float igfx_spec_sheen = pow(igfx_ndoth, 28.0) * 0.10;
-        vec3 igfx_specular = u_igfxSunColor * ((igfx_spec_crisp + igfx_spec_sheen) * igfx_sun_elev);
+        vec3 igfx_specular = igfx_sun_col * ((igfx_spec_crisp + igfx_spec_sheen) * igfx_sun_elev);
 
         if (u_igfxHasDepthCopy > 0.5) {
             float igfx_zfar = max(u_igfxFarClip, 50.0);
@@ -86,9 +94,9 @@
 
             // Beer-Lambert-like absorption: SA turquoise shallows -> deep ocean blue
             vec3 igfx_shallow_col = mix(gl_FragColor.rgb,
-                                        vec3(0.08, 0.38, 0.44) * max(u_igfxSunColor, vec3(0.35)),
+                                        vec3(0.08, 0.38, 0.44) * max(igfx_sun_col, vec3(0.35)),
                                         0.55);
-            vec3 igfx_light_floor = max(u_igfxAmbientColor + u_igfxSunColor * 0.35, vec3(0.25));
+            vec3 igfx_light_floor = max(igfx_amb_col + igfx_sun_col * 0.35, vec3(0.25));
             vec3 igfx_deep_col = mix(gl_FragColor.rgb * 0.45,
                                      vec3(0.02, 0.11, 0.20) * igfx_light_floor,
                                      0.65);
@@ -108,8 +116,7 @@
                                    0.98);
         } else {
             // Clean degradation without SceneCopy depth/color sampling
-            vec3 igfx_base_col = mix(gl_FragColor.rgb, vec3(0.05, 0.24, 0.34), 0.25);
-            gl_FragColor.rgb = mix(igfx_base_col, igfx_sky_refl, igfx_fresnel * 0.85) + igfx_specular;
+            vec3 igfx_base_col = mix(gl_FragColor.rgb, vec3(0.04, 0.24, 0.38), 0.35);
+            gl_FragColor.rgb = mix(igfx_base_col, igfx_sky_refl, igfx_fresnel * 0.72) + igfx_specular;
         }
-    }
 }
