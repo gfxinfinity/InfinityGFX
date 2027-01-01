@@ -101,14 +101,6 @@ vec3 ACESLite(vec3 x) {
 
 void main() {
     vec3 color = SampleSceneFXAA(v_uv, u_texel_size);
-    vec3 raw_scene = color;
-
-    // Mask out HUD corners (minimap/radar, clock/money/weapon icon, touch buttons)
-    // on the GraphicsThread backbuffer path so 2D UI stays 100% untouched.
-    float radar_mask = smoothstep(0.20, 0.25, v_uv.x) + (1.0 - smoothstep(0.56, 0.62, v_uv.y));
-    float status_mask = (1.0 - smoothstep(0.75, 0.80, v_uv.x)) + (1.0 - smoothstep(0.66, 0.72, v_uv.y));
-    float btn_mask = (1.0 - smoothstep(0.83, 0.88, v_uv.x)) + smoothstep(0.55, 0.61, v_uv.y);
-    float hud_safe = clamp(min(min(radar_mask, status_mask), btn_mask), 0.0, 1.0);
 
     float raw_depth = 1.0;
     if (u_has_depth > 0.5) {
@@ -149,62 +141,57 @@ void main() {
 
     if (u_bloom_enabled > 0.5) {
         vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
-        float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.18;
-        color += bloom * (max(u_bloom_intensity, 0.0) * 0.58 * glare_boost * hud_safe);
+        float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.10;
+        color += bloom * (max(u_bloom_intensity, 0.0) * 0.18 * glare_boost);
     }
 
-    // Contrast-adaptive sharpening (CAS-lite) so roads, palms, and vehicles look crisp.
+    // Subtle contrast-adaptive sharpening (CAS-lite) so roads, palms, and vehicles look crisp.
     vec3 s_n = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0,  u_texel_size.y)).rgb);
     vec3 s_s = SanitizeColor(texture(u_scene_tex, v_uv + vec2(0.0, -u_texel_size.y)).rgb);
     vec3 s_e = SanitizeColor(texture(u_scene_tex, v_uv + vec2( u_texel_size.x, 0.0)).rgb);
     vec3 s_w = SanitizeColor(texture(u_scene_tex, v_uv + vec2(-u_texel_size.x, 0.0)).rgb);
     vec3 blur_avg = (s_n + s_s + s_e + s_w) * 0.25;
     vec3 detail = color - blur_avg;
-    color = max(color + detail * 0.28, vec3(0.0));
+    color = max(color + detail * 0.18, vec3(0.0));
 
     // Convert RenderWare sRGB-like scene to linear before exposure, warmth, and ACES-lite.
     // Clamp away from 0.0 to avoid undefined pow(0.0, gamma) on strict Mali/Immortalis drivers.
     vec3 lin = pow(max(color, vec3(1e-5)), vec3(2.2));
-    vec3 warm_mul = vec3(1.0 + u_warmth * 0.62,
-                         1.0 + u_warmth * 0.16,
-                         1.0 - u_warmth * 0.52);
-    lin *= max(u_exposure, 0.05) * 1.10 * max(warm_mul, vec3(0.15));
+    vec3 warm_mul = vec3(1.0 + u_warmth * 0.45,
+                         1.0 + u_warmth * 0.12,
+                         1.0 - u_warmth * 0.40);
+    lin *= max(u_exposure, 0.05) * max(warm_mul, vec3(0.15));
 
-    // SkyGFX Deferred-style split-tone: cool blue-teal shadows + warm golden highlights.
+    // SkyGFX Deferred-style split-tone: subtle cool shadows (keeping blacks deep) + warm highlights.
     float lin_lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    float shadow_t = 1.0 - smoothstep(0.02, 0.30, lin_lum);
-    float highlight_t = smoothstep(0.26, 1.05, lin_lum);
-    vec3 cool_shadow = vec3(0.86, 0.94, 1.12);
-    vec3 warm_high = vec3(1.12, 1.02, 0.86);
-    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.42);
-    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.38);
+    float shadow_t = 1.0 - smoothstep(0.02, 0.25, lin_lum);
+    float highlight_t = smoothstep(0.30, 1.05, lin_lum);
+    vec3 cool_shadow = vec3(0.92, 0.96, 1.04);
+    vec3 warm_high = vec3(1.06, 1.01, 0.92);
+    lin *= mix(vec3(1.0), cool_shadow, shadow_t * 0.25);
+    lin *= mix(vec3(1.0), warm_high, highlight_t * 0.30);
 
     if (u_tone_mapping > 0.5) {
-        // Filmic contrast + ACES-lite tone curve preserving classic San Andreas warmth.
-        lin = pow(max(lin, vec3(1e-5)), vec3(1.05));
+        // Filmic contrast + ACES-lite tone curve preserving deep nights and classic SA warmth.
         const float kWhiteScale = 1.0 / 0.965;
-        vec3 mapped = ACESLite(lin * 0.94) * kWhiteScale;
+        vec3 mapped = ACESLite(lin * 0.95) * kWhiteScale;
         color = pow(max(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     } else {
         color = pow(max(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     }
 
-    // Punchy faithful S-curve contrast without crushing darks.
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.20);
+    // Gentle S-curve contrast without lifting dark skies or blowing out whites.
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.12);
 
     float out_lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.14), vec3(0.0), vec3(1.0));
+    color = clamp(mix(vec3(out_lum), color, u_saturation * 1.08), vec3(0.0), vec3(1.0));
 
-    // Soft cinematic edge vignette.
+    // Very soft edge vignette (never creates bright corner seams).
     vec2 vig_uv = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(vig_uv, vig_uv) * 0.12;
-    color *= clamp(vig, 0.78, 1.0);
+    float vig = 1.0 - dot(vig_uv, vig_uv) * 0.06;
+    color *= clamp(vig, 0.88, 1.0);
 
-    // Blend back untouched original UI inside HUD corners (zero bloom, contrast,
-    // sharpening, or vignette on minimap, clock/money/weapon icon, and touch buttons).
-    color = mix(raw_scene, color, hud_safe);
-
-    // Subtle 8-bit dither to prevent gradient banding in dusk/dawn skies.
-    float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    fragColor = vec4(clamp(color + dither * hud_safe, vec3(0.0), vec3(1.0)), 1.0);
+    // Smooth 8-bit dither to eliminate circular banding around night streetlamps.
+    float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
+    fragColor = vec4(clamp(color + dither, vec3(0.0), vec3(1.0)), 1.0);
 }
