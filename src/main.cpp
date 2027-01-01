@@ -520,6 +520,7 @@ void OnGrassScope(bool active) {
 }
 
 std::atomic<bool> g_scene_composited_this_frame{false};
+GLuint g_bb_copy_fbo = 0;
 GLuint g_bb_copy_tex = 0;
 int g_bb_copy_w = 0;
 int g_bb_copy_h = 0;
@@ -533,9 +534,15 @@ const char* g_last_path_name = "Init";
 
 void DestroyBackbufferCopy() {
     const EGLContext cur_ctx = eglGetCurrentContext();
-    if (g_bb_copy_tex != 0 && cur_ctx != EGL_NO_CONTEXT && cur_ctx == g_bb_copy_ctx) {
-        glDeleteTextures(1, &g_bb_copy_tex);
+    if (cur_ctx != EGL_NO_CONTEXT && cur_ctx == g_bb_copy_ctx) {
+        if (g_bb_copy_fbo != 0) {
+            glDeleteFramebuffers(1, &g_bb_copy_fbo);
+        }
+        if (g_bb_copy_tex != 0) {
+            glDeleteTextures(1, &g_bb_copy_tex);
+        }
     }
+    g_bb_copy_fbo = 0;
     g_bb_copy_tex = 0;
     g_bb_copy_w = 0;
     g_bb_copy_h = 0;
@@ -547,12 +554,13 @@ bool EnsureBackbufferCopy(int w, int h, EGLContext cur_ctx) {
         return false;
     }
     if (cur_ctx != g_bb_copy_ctx) {
+        g_bb_copy_fbo = 0;
         g_bb_copy_tex = 0;
         g_bb_copy_w = 0;
         g_bb_copy_h = 0;
         g_bb_copy_ctx = cur_ctx;
     }
-    if (g_bb_copy_tex != 0 && g_bb_copy_w == w && g_bb_copy_h == h) {
+    if (g_bb_copy_fbo != 0 && g_bb_copy_tex != 0 && g_bb_copy_w == w && g_bb_copy_h == h) {
         return true;
     }
     if (g_bb_copy_tex == 0) {
@@ -561,6 +569,15 @@ bool EnsureBackbufferCopy(int w, int h, EGLContext cur_ctx) {
             return false;
         }
     }
+    if (g_bb_copy_fbo == 0) {
+        glGenFramebuffers(1, &g_bb_copy_fbo);
+        if (g_bb_copy_fbo == 0) {
+            glDeleteTextures(1, &g_bb_copy_tex);
+            g_bb_copy_tex = 0;
+            return false;
+        }
+    }
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -569,6 +586,20 @@ bool EnsureBackbufferCopy(int w, int h, EGLContext cur_ctx) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, g_bb_copy_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_bb_copy_tex, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        glDeleteFramebuffers(1, &g_bb_copy_fbo);
+        glDeleteTextures(1, &g_bb_copy_tex);
+        g_bb_copy_fbo = 0;
+        g_bb_copy_tex = 0;
+        g_bb_copy_w = 0;
+        g_bb_copy_h = 0;
+        return false;
+    }
+
     g_bb_copy_w = w;
     g_bb_copy_h = h;
     return true;
@@ -733,12 +764,32 @@ void OnBeforeSwap(int width, int height) {
                 }
                 // Drain any prior GL error so we can detect copy failure cleanly.
                 while (glGetError() != GL_NO_ERROR) {}
+                glDisable(GL_SCISSOR_TEST);
+
+                // Prefer glBlitFramebuffer from default framebuffer (0) into g_bb_copy_fbo.
+                // Unlike glCopyTexSubImage2D, glBlitFramebuffer handles mismatched backbuffer
+                // formats (RGB565/RGB8/RGBA8/SRGB8_ALPHA8) cleanly on GLES 3.0+ drivers.
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
                 glReadBuffer(GL_BACK);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
-                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-                const GLenum copy_err = glGetError();
+                (void)glGetError();  // Ignore if driver doesn't need explicit glReadBuffer(GL_BACK)
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_bb_copy_fbo);
+                glBlitFramebuffer(0, 0, width, height,
+                                  0, 0, width, height,
+                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                GLenum copy_err = glGetError();
+                const char* copy_mode = "BlitOK";
+
+                // Fallback to glCopyTexImage2D if glBlitFramebuffer failed.
+                if (copy_err != GL_NO_ERROR) {
+                    while (glGetError() != GL_NO_ERROR) {}
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
+                    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, width, height, 0);
+                    copy_err = glGetError();
+                    copy_mode = "CopyOK";
+                }
+
                 g_last_copy_err = copy_err;
                 if (copy_err == GL_NO_ERROR) {
                     const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
@@ -758,12 +809,12 @@ void OnBeforeSwap(int width, int height) {
                         false);
                     g_last_pp_err = glGetError();
                     ++g_pp_frames;
-                    g_last_path_name = "GraphicsThreadBB";
-                } else if (logger) {
+                    g_last_path_name = copy_mode;
+                } else {
                     g_last_path_name = "CopyErr";
                     static bool logged_copy_err = false;
-                    if (!logged_copy_err) {
-                        logger->Error("InfinityGFX: glCopyTexSubImage2D failed (err=0x%x); skipping PostProcess",
+                    if (!logged_copy_err && logger) {
+                        logger->Error("InfinityGFX: backbuffer capture failed (err=0x%x); skipping PostProcess",
                                       static_cast<unsigned int>(copy_err));
                         logged_copy_err = true;
                     }
