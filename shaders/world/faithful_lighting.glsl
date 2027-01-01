@@ -22,7 +22,7 @@
     vec3 igfx_hemi = mix(igfx_ground_amb, igfx_sky_amb, 0.48);
     float igfx_shadow_mask = (1.0 - smoothstep(0.16, 0.68, igfx_luma)) *
                              smoothstep(0.02, 0.10, igfx_luma);
-    igfx_col += igfx_col * igfx_hemi * (0.26 * igfx_shadow_mask * igfx_fog_fade);
+    igfx_col += igfx_col * igfx_hemi * (0.34 * igfx_shadow_mask * igfx_fog_fade);
 
     // Warm sun rim + specular lift on bright surfaces and vehicle paint.
     float igfx_rim_mask = smoothstep(0.30, 0.76, igfx_luma) *
@@ -32,11 +32,11 @@
                            smoothstep(0.50, 0.92, igfx_luma);
 
     vec3 igfx_warm_sun = mix(igfx_sun_col, vec3(1.0, 0.88, 0.68), 0.40);
-    igfx_col += igfx_warm_sun * (0.095 * igfx_rim_mask * igfx_sun_elev * igfx_fog_fade);
-    igfx_col += igfx_sun_col * (0.14 * igfx_spec_mask * igfx_sun_elev * igfx_fog_fade);
+    igfx_col += igfx_warm_sun * (0.13 * igfx_rim_mask * igfx_sun_elev * igfx_fog_fade);
+    igfx_col += igfx_sun_col * (0.18 * igfx_spec_mask * igfx_sun_elev * igfx_fog_fade);
 
     // Subtle rich contrast on world albedo (keeps classic SA palette faithful).
-    igfx_col = mix(igfx_col, igfx_col * igfx_col * (3.0 - 2.0 * igfx_col), 0.14 * igfx_fog_fade);
+    igfx_col = mix(igfx_col, igfx_col * igfx_col * (3.0 - 2.0 * igfx_col), 0.20 * igfx_fog_fade);
 
     gl_FragColor.rgb = igfx_col;
 }
