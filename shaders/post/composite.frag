@@ -146,18 +146,19 @@ void main() {
     }
 
     // Convert RenderWare sRGB-like scene to linear before exposure, warmth, and ACES-lite.
-    vec3 lin = pow(max(color, vec3(0.0)), vec3(2.2));
+    // Clamp away from 0.0 to avoid undefined pow(0.0, gamma) on strict Mali/Immortalis drivers.
+    vec3 lin = pow(max(color, vec3(1e-5)), vec3(2.2));
     vec3 warm_mul = vec3(1.0 + u_warmth * 0.35,
                          1.0 + u_warmth * 0.08,
                          1.0 - u_warmth * 0.35);
     lin *= max(u_exposure, 0.05) * max(warm_mul, vec3(0.1));
 
     if (u_tone_mapping > 0.5) {
-        const float kWhiteScale = 1.0 / 0.9806;  // 1.0 / ACESLite(3.5)
+        const float kWhiteScale = 1.0 / 0.9806;
         vec3 mapped = ACESLite(lin * 0.80) * kWhiteScale;
-        color = pow(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+        color = pow(max(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     } else {
-        color = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+        color = pow(max(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1e-5)), vec3(1.0 / 2.2));
     }
 
     float out_lum = dot(color, vec3(0.2126, 0.7152, 0.0722));

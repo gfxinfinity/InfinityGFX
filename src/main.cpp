@@ -560,6 +560,8 @@ bool EnsureBackbufferCopy(int w, int h, EGLContext cur_ctx) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     g_bb_copy_w = w;
     g_bb_copy_h = h;
@@ -721,26 +723,38 @@ void OnBeforeSwap(int width, int height) {
                         height);
                     g_logged_bb_fallback = true;
                 }
+                // Drain any prior GL error so we can detect copy failure cleanly.
+                while (glGetError() != GL_NO_ERROR) {}
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                glReadBuffer(GL_BACK);
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, g_bb_copy_tex);
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-
-                const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
-                g_frame_state = fs;
-                glBindFramebuffer(GL_FRAMEBUFFER, 0);
-                glViewport(0, 0, width, height);
-                g_post_process.SetOptionalPasses(0, 0);
-                g_post_process.RenderFromTexture(
-                    g_bb_copy_tex,
-                    width,
-                    height,
-                    g_fbo_mgr,
-                    fs,
-                    cfg_local,
-                    width,
-                    height,
-                    false);
+                const GLenum copy_err = glGetError();
+                if (copy_err == GL_NO_ERROR) {
+                    const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
+                    g_frame_state = fs;
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    glViewport(0, 0, width, height);
+                    g_post_process.SetOptionalPasses(0, 0);
+                    g_post_process.RenderFromTexture(
+                        g_bb_copy_tex,
+                        width,
+                        height,
+                        g_fbo_mgr,
+                        fs,
+                        cfg_local,
+                        width,
+                        height,
+                        false);
+                } else if (logger) {
+                    static bool logged_copy_err = false;
+                    if (!logged_copy_err) {
+                        logger->Error("InfinityGFX: glCopyTexSubImage2D failed (err=0x%x); skipping PostProcess",
+                                      static_cast<unsigned int>(copy_err));
+                        logged_copy_err = true;
+                    }
+                }
             }
         }
     }

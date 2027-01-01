@@ -332,7 +332,9 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
                                                                     "post/composite.frag")
                                       : 0;
     if (composite_prog == 0) {
-        FallbackBlit(fbos, target_fbo, vp_x, vp_y, vp_w, vp_h);
+        if (allow_depth_passes) {
+            FallbackBlit(fbos, target_fbo, vp_x, vp_y, vp_w, vp_h);
+        }
         glColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
         return;
     }
