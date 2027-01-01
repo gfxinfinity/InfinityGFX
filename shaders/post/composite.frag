@@ -3,6 +3,7 @@ precision highp float;
 
 uniform sampler2D u_scene_tex;
 uniform sampler2D u_bloom_tex;
+uniform sampler2D u_mist_tex;
 uniform sampler2D u_depth_tex;
 uniform sampler2D u_cloud_tex;
 uniform sampler2D u_godray_tex;
@@ -18,6 +19,7 @@ uniform float u_fxaa;
 uniform float u_has_depth;
 uniform float u_has_clouds;
 uniform float u_has_godrays;
+uniform float u_has_mist;
 uniform float u_godrays_strength;
 
 uniform vec3 u_igfxFogColor;
@@ -140,15 +142,24 @@ void main() {
     }
 
     if (u_bloom_enabled > 0.5) {
-        // Creamy, band-free warm light scattering (matches SkyGFX Deferred atmosphere).
-        // Blend the bloom softly in warm amber-cream rather than a hard yellow halo.
-        vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
-        float bloom_luma = dot(bloom, vec3(0.2126, 0.7152, 0.0722));
-        vec3 warm_haze = mix(bloom, vec3(bloom_luma) * vec3(1.12, 0.92, 0.68), 0.42);
-        // Compress peak bloom softly so streetlamps produce wide silky mist, never a ring.
-        warm_haze = warm_haze / (1.0 + warm_haze * 0.85);
         float glare_boost = 1.0 + clamp(u_igfxSunGlare, 0.0, 2.0) * 0.14;
-        color += warm_haze * (max(u_bloom_intensity, 0.0) * 0.52 * glare_boost);
+        // Tight lamp core glow (BloomMip 0) — kept restrained so there's zero hard yellow ring.
+        vec3 bloom = SanitizeColor(texture(u_bloom_tex, v_uv).rgb);
+        bloom = bloom / (1.0 + bloom * 1.15);
+        vec3 tight_glow = bloom * (max(u_bloom_intensity, 0.0) * 0.16 * glare_boost);
+
+        // Wide velvety atmospheric light scattering haze (BloomMip 3) — matches the
+        // creamy volumetric fog halo radiating smoothly around lamps in the reference.
+        vec3 mist_glow = vec3(0.0);
+        if (u_has_mist > 0.5) {
+            vec3 mist = SanitizeColor(texture(u_mist_tex, v_uv).rgb);
+            float mist_luma = dot(mist, vec3(0.2126, 0.7152, 0.0722));
+            vec3 creamy_mist = mix(mist, vec3(mist_luma) * vec3(1.16, 0.94, 0.68), 0.55);
+            creamy_mist = creamy_mist / (1.0 + creamy_mist * 0.65);
+            mist_glow = creamy_mist * (max(u_bloom_intensity, 0.0) * 0.72 * glare_boost);
+        }
+
+        color += tight_glow + mist_glow;
     }
 
     // Minimal sharpening so the image stays filmic and soft like the reference.

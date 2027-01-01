@@ -84,6 +84,7 @@ private:
         GLuint prog = 0;
         GLint u_scene_tex = -1;
         GLint u_bloom_tex = -1;
+        GLint u_mist_tex = -1;
         GLint u_depth_tex = -1;
         GLint u_cloud_tex = -1;
         GLint u_godray_tex = -1;
@@ -98,6 +99,7 @@ private:
         GLint u_has_depth = -1;
         GLint u_has_clouds = -1;
         GLint u_has_godrays = -1;
+        GLint u_has_mist = -1;
         GLint u_godrays_strength = -1;
     };
 

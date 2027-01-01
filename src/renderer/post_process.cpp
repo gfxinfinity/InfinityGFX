@@ -192,6 +192,7 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.prog = prog;
     comp_u_.u_scene_tex = glGetUniformLocation(prog, "u_scene_tex");
     comp_u_.u_bloom_tex = glGetUniformLocation(prog, "u_bloom_tex");
+    comp_u_.u_mist_tex = glGetUniformLocation(prog, "u_mist_tex");
     comp_u_.u_depth_tex = glGetUniformLocation(prog, "u_depth_tex");
     comp_u_.u_cloud_tex = glGetUniformLocation(prog, "u_cloud_tex");
     comp_u_.u_godray_tex = glGetUniformLocation(prog, "u_godray_tex");
@@ -206,6 +207,7 @@ const PostProcess::CompositeUniforms& PostProcess::GetCompositeUniforms(GLuint p
     comp_u_.u_has_depth = glGetUniformLocation(prog, "u_has_depth");
     comp_u_.u_has_clouds = glGetUniformLocation(prog, "u_has_clouds");
     comp_u_.u_has_godrays = glGetUniformLocation(prog, "u_has_godrays");
+    comp_u_.u_has_mist = glGetUniformLocation(prog, "u_has_mist");
     comp_u_.u_godrays_strength = glGetUniformLocation(prog, "u_godrays_strength");
     return comp_u_;
 }
@@ -462,7 +464,7 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
         glUniform1i(cu.u_cloud_tex, 3);
     }
 
-    // GLStateGuard preserves texture units 0..3; explicitly save/restore unit 4 when used.
+    // GLStateGuard preserves texture units 0..3; explicitly save/restore units 4 and 5 when used.
     GLint prev_tex4 = 0;
     if (has_godrays) {
         glActiveTexture(GL_TEXTURE4);
@@ -471,6 +473,21 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
     }
     if (cu.u_godray_tex >= 0) {
         glUniform1i(cu.u_godray_tex, has_godrays ? 4 : 1);
+    }
+
+    const int mist_idx = (mip_count >= 4) ? 3 : ((mip_count >= 2) ? (mip_count - 1) : 0);
+    const bool has_mist = bloom_active && fbos.BloomMip(mist_idx).color != 0;
+    GLint prev_tex5 = 0;
+    if (has_mist) {
+        glActiveTexture(GL_TEXTURE5);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex5);
+        glBindTexture(GL_TEXTURE_2D, fbos.BloomMip(mist_idx).color);
+    }
+    if (cu.u_mist_tex >= 0) {
+        glUniform1i(cu.u_mist_tex, has_mist ? 5 : 1);
+    }
+    if (cu.u_has_mist >= 0) {
+        glUniform1f(cu.u_has_mist, has_mist ? 1.0f : 0.0f);
     }
 
     if (cu.u_texel_size >= 0) {
@@ -516,6 +533,10 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
+    if (has_mist) {
+        glActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex5));
+    }
     if (has_godrays) {
         glActiveTexture(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex4));
