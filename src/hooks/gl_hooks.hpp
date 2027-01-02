@@ -73,10 +73,16 @@ GLCaps ProbeGLCaps();
 const GLCaps& GetGLCaps();
 
 using SwapBuffersCallback = std::function<void(int width, int height)>;
+using UseProgramCallback = std::function<void(GLuint program)>;
 
 /// Installs EGL hooks (`eglCreateContext` ES 2 -> 3 upgrade with fallback, and `eglSwapBuffers`)
 /// using AML symbol lookup. Every lookup is null-checked and logged.
 /// Returns true if both hooks are installed.
 bool InstallGLHooks(IAML* aml, SwapBuffersCallback on_before_swap);
+
+/// Installs a re-entrancy-guarded `glUseProgram` hook on `libGLESv3.so`/`libGLESv2.so`
+/// so live `u_igfx*` uniforms can be uploaded directly to GTA:SA's patched 3D shaders
+/// on GraphicsThread. Returns true when installed.
+bool InstallUseProgramHook(IAML* aml, UseProgramCallback on_use_program);
 
 }  // namespace igfx

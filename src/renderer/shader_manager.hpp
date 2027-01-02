@@ -53,6 +53,11 @@ public:
     /// Restores the previously bound program if different.
     void SetSharedUniforms(GLuint program, const FrameState& fs, const GraphicsConfig& cfg);
 
+    /// Fast-path uniform upload for already-bound `program` inside the `glUseProgram` hook.
+    /// Returns true if `program` is a patched InfinityGFX shader (`u_igfxEnabled` present).
+    /// Never calls `glUseProgram` (zero recursion risk).
+    bool SetSharedUniformsIfBound(GLuint program, const FrameState& fs, const GraphicsConfig& cfg);
+
     /// Sets optional extra GLSL hook snippets injected into patched RQShader stages.
     /// Existing cached patched strings remain alive for RenderWare pointer safety.
     void SetExtraHooks(const char* vs_hook, const char* fs_hook);

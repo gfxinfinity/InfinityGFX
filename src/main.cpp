@@ -541,7 +541,25 @@ GLenum g_last_copy_err = GL_NO_ERROR;
 GLenum g_last_pp_err = GL_NO_ERROR;
 uint32_t g_pp_frames = 0;
 uint32_t g_scene_gl_frames = 0;
+uint32_t g_patched_draws = 0;
+bool g_use_prog_hook_ok = false;
+igfx::FrameState g_gt_frame_state{};
 const char* g_last_path_name = "Init";
+
+void OnUseProgram(GLuint program) {
+    // Runs strictly on GraphicsThread inside our re-entrancy-guarded glUseProgram hook.
+    if (!g_gt_frame_state.valid) {
+        return;
+    }
+    igfx::GraphicsConfig cfg_copy;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        cfg_copy = g_config;
+    }
+    if (g_shader_mgr.SetSharedUniformsIfBound(program, g_gt_frame_state, cfg_copy)) {
+        ++g_patched_draws;
+    }
+}
 
 void DestroyBackbufferCopy() {
     const EGLContext cur_ctx = eglGetCurrentContext();
@@ -807,6 +825,7 @@ void OnBeforeSwap(int width, int height) {
                 if (copy_err == GL_NO_ERROR) {
                     const igfx::FrameState fs = igfx::CaptureFrameState(cfg_local);
                     g_frame_state = fs;
+                    g_gt_frame_state = fs;
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);
                     glViewport(0, 0, width, height);
                     g_post_process.SetOptionalPasses(0, 0);
@@ -857,22 +876,24 @@ void OnBeforeSwap(int width, int height) {
     cbs.on_reload_shaders = [&reload_requested]() { reload_requested = true; };
     cbs.on_save_config = [&save_requested]() { save_requested = true; };
 
-    char status_buf[320];
+    char status_buf[360];
     const igfx::GLCaps& diag_caps = igfx::GetGLCaps();
     std::snprintf(
         status_buf,
         sizeof(status_buf),
-        "GLES %d.%d | Path: %s | Frames: pp=%u sc=%u\nFBO: %s (%dx%d) | CopyErr=0x%x PPErr=0x%x\nProgs: comp=%u down=%u up=%u | Exp=%.2f Warm=%.2f Sat=%.2f",
+        "GLES %d.%d | Path: %s | Frames: pp=%u sc=%u dr=%u\nFBO: %s (%dx%d) | CopyErr=0x%x PPErr=0x%x | UPHook=%d\nProgs: comp=%u down=%u up=%u | Exp=%.2f Warm=%.2f Sat=%.2f",
         diag_caps.major_version,
         diag_caps.minor_version,
         g_last_path_name,
         g_pp_frames,
         g_scene_gl_frames,
+        g_patched_draws,
         g_fbo_mgr.IsSceneReady() ? "OK" : "NO",
         width,
         height,
         static_cast<unsigned int>(g_last_copy_err),
         static_cast<unsigned int>(g_last_pp_err),
+        g_use_prog_hook_ok ? 1 : 0,
         static_cast<unsigned int>(g_post_process.LastCompositeProgram()),
         static_cast<unsigned int>(g_post_process.LastBloomDownProgram()),
         static_cast<unsigned int>(g_post_process.LastBloomUpProgram()),
@@ -939,6 +960,7 @@ ON_MOD_LOAD() {
         g_sky_clouds.Init(g_shader_mgr);
         g_water_foliage.Init(g_shader_mgr);
         igfx::InstallGLHooks(aml_iface, OnBeforeSwap);
+        g_use_prog_hook_ok = igfx::InstallUseProgramHook(aml_iface, OnUseProgram);
 
         igfx::GameBridgeCallbacks bridge_cbs;
         bridge_cbs.on_scene_begin = OnSceneBegin;

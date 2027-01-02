@@ -14,6 +14,8 @@ namespace igfx {
 namespace {
 
 constexpr const char* kEGLLibName = "libEGL.so";
+constexpr const char* kGLES3LibName = "libGLESv3.so";
+constexpr const char* kGLES2LibName = "libGLESv2.so";
 constexpr std::size_t kMaxAttribPairs = 64;
 
 GLCaps g_caps;
@@ -21,8 +23,10 @@ EGLContext g_caps_context = EGL_NO_CONTEXT;
 
 std::mutex g_hook_mutex;
 SwapBuffersCallback g_on_before_swap;
+UseProgramCallback g_on_use_program;
 bool g_create_context_hooked = false;
 bool g_swap_buffers_hooked = false;
+bool g_use_program_hooked = false;
 
 bool IsDigitChar(char c) {
     return c >= '0' && c <= '9';
@@ -106,54 +110,75 @@ void RecordExtension(std::string_view ext,
     }
 }
 
-void* ResolveEGLSymbol(IAML* aml_iface, const char* sym_name) {
-    if (!aml_iface || !sym_name) {
+void* ResolveNamedLibSymbol(IAML* aml_iface, const char* lib_name, const char* sym_name) {
+    if (!aml_iface || !lib_name || !sym_name) {
         return nullptr;
     }
 
-    void* egl_handle = aml_iface->GetLibHandle(kEGLLibName);
-    if (egl_handle) {
-        void* sym = aml_iface->GetSym(egl_handle, sym_name);
+    void* handle = aml_iface->GetLibHandle(lib_name);
+    if (handle) {
+        void* sym = aml_iface->GetSym(handle, sym_name);
         if (sym) {
             if (logger) {
                 logger->Info("GLHooks: resolved %s via GetLibHandle(%s) = %p",
-                             sym_name, kEGLLibName, sym);
+                             sym_name, lib_name, sym);
             }
             return sym;
         }
-        if (logger) {
-            logger->Warn("GLHooks: GetSym(handle, %s) returned null for %s; trying GetLib fallback",
-                         sym_name, kEGLLibName);
-        }
-    } else if (logger) {
-        logger->Warn("GLHooks: GetLibHandle(%s) returned null; trying GetLib fallback for %s",
-                     kEGLLibName, sym_name);
     }
 
-    const uintptr_t egl_base = aml_iface->GetLib(kEGLLibName);
-    if (egl_base == 0) {
-        if (logger) {
-            logger->Error("GLHooks: GetLib(%s) returned 0; cannot resolve %s",
-                          kEGLLibName, sym_name);
-        }
+    const uintptr_t base = aml_iface->GetLib(lib_name);
+    if (base == 0) {
         return nullptr;
     }
 
-    const uintptr_t sym_addr = aml_iface->GetSym(egl_base, sym_name);
+    const uintptr_t sym_addr = aml_iface->GetSym(base, sym_name);
     if (sym_addr == 0) {
-        if (logger) {
-            logger->Error("GLHooks: GetSym(0x%llx, %s) returned 0",
-                          static_cast<unsigned long long>(egl_base), sym_name);
-        }
         return nullptr;
     }
 
     void* sym = reinterpret_cast<void*>(sym_addr);
     if (logger) {
         logger->Info("GLHooks: resolved %s via GetLib(%s) = %p",
-                     sym_name, kEGLLibName, sym);
+                     sym_name, lib_name, sym);
     }
     return sym;
+}
+
+void* ResolveEGLSymbol(IAML* aml_iface, const char* sym_name) {
+    void* sym = ResolveNamedLibSymbol(aml_iface, kEGLLibName, sym_name);
+    if (!sym && logger) {
+        logger->Error("GLHooks: failed to resolve %s from %s", sym_name, kEGLLibName);
+    }
+    return sym;
+}
+
+DECL_HOOK(void, glUseProgram, GLuint program) {
+    if (!orig_glUseProgram) {
+        return;
+    }
+    orig_glUseProgram(program);
+
+    if (program == 0) {
+        return;
+    }
+
+    static thread_local bool in_use_program_hook = false;
+    if (in_use_program_hook) {
+        return;
+    }
+    in_use_program_hook = true;
+
+    UseProgramCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(g_hook_mutex);
+        cb = g_on_use_program;
+    }
+    if (cb) {
+        cb(program);
+    }
+
+    in_use_program_hook = false;
 }
 
 DECL_HOOK(EGLContext, eglCreateContext, EGLDisplay dpy, EGLConfig config,
@@ -522,6 +547,49 @@ bool InstallGLHooks(IAML* aml_iface, SwapBuffersCallback on_before_swap) {
     }
 
     return g_create_context_hooked && g_swap_buffers_hooked;
+}
+
+bool InstallUseProgramHook(IAML* aml_iface, UseProgramCallback on_use_program) {
+    {
+        std::lock_guard<std::mutex> lock(g_hook_mutex);
+        g_on_use_program = std::move(on_use_program);
+    }
+
+    if (!aml_iface) {
+        return false;
+    }
+    if (g_use_program_hooked) {
+        return true;
+    }
+
+    void* sym = ResolveNamedLibSymbol(aml_iface, kGLES3LibName, "glUseProgram");
+    if (!sym) {
+        sym = ResolveNamedLibSymbol(aml_iface, kGLES2LibName, "glUseProgram");
+    }
+    if (!sym) {
+        if (logger) {
+            logger->Error("GLHooks: missed hook glUseProgram in %s/%s",
+                          kGLES3LibName, kGLES2LibName);
+        }
+        return false;
+    }
+
+    aml_iface->Hook(sym,
+                    reinterpret_cast<void*>(&HookOf_glUseProgram),
+                    reinterpret_cast<void**>(&orig_glUseProgram));
+    if (orig_glUseProgram != nullptr) {
+        g_use_program_hooked = true;
+        if (logger) {
+            logger->Info("GLHooks: hooked glUseProgram (orig=%p)",
+                         reinterpret_cast<void*>(orig_glUseProgram));
+        }
+        return true;
+    }
+
+    if (logger) {
+        logger->Error("GLHooks: Hook(glUseProgram) left orig pointer null");
+    }
+    return false;
 }
 
 }  // namespace igfx

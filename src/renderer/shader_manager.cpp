@@ -543,6 +543,100 @@ const ShaderManager::SharedUniformLocs& ShaderManager::GetUniformLocs(GLuint pro
     return uniform_locs_.emplace(program, locs).first->second;
 }
 
+bool ShaderManager::SetSharedUniformsIfBound(GLuint program,
+                                             const FrameState& fs,
+                                             const GraphicsConfig& cfg) {
+    if (program == 0) {
+        return false;
+    }
+
+    const EGLContext cur_ctx = eglGetCurrentContext();
+    if (cur_ctx == EGL_NO_CONTEXT) {
+        return false;
+    }
+    if (owner_ctx_ != EGL_NO_CONTEXT && owner_ctx_ != cur_ctx) {
+        ClearProgramsNoDelete();
+    }
+    owner_ctx_ = cur_ctx;
+
+    const SharedUniformLocs& u = GetUniformLocs(program);
+    if (u.enabled < 0) {
+        return false;
+    }
+
+    glUniform1f(u.enabled, 1.0f);
+    if (u.sun_dir >= 0) {
+        glUniform3f(u.sun_dir, fs.sun_dir.x, fs.sun_dir.y, fs.sun_dir.z);
+    }
+    if (u.sun_color >= 0) {
+        glUniform3f(u.sun_color, fs.sun_color.x, fs.sun_color.y, fs.sun_color.z);
+    }
+    if (u.ambient_color >= 0) {
+        glUniform3f(u.ambient_color, fs.ambient_color.x, fs.ambient_color.y, fs.ambient_color.z);
+    }
+    if (u.fog_color >= 0) {
+        glUniform3f(u.fog_color, fs.fog_color.x, fs.fog_color.y, fs.fog_color.z);
+    }
+    if (u.time >= 0) {
+        glUniform1f(u.time, fs.clock_seconds);
+    }
+    if (u.wind >= 0) {
+        glUniform1f(u.wind, fs.wind);
+    }
+    if (u.exposure >= 0) {
+        glUniform1f(u.exposure, cfg.exposure);
+    }
+    if (u.shadow_strength >= 0) {
+        const float sh_val = cfg.shadows_enabled
+                                 ? std::clamp(fs.shadow_strength * cfg.shadow_strength, 0.0f, 1.0f)
+                                 : 0.0f;
+        glUniform1f(u.shadow_strength, sh_val);
+    }
+    if (u.cam_pos >= 0) {
+        glUniform3f(u.cam_pos, fs.cam_pos.x, fs.cam_pos.y, fs.cam_pos.z);
+    }
+    if (u.sky_top >= 0) {
+        glUniform3f(u.sky_top, fs.sky_top.x, fs.sky_top.y, fs.sky_top.z);
+    }
+    if (u.sky_bottom >= 0) {
+        glUniform3f(u.sky_bottom, fs.sky_bottom.x, fs.sky_bottom.y, fs.sky_bottom.z);
+    }
+    if (u.far_clip >= 0) {
+        glUniform1f(u.far_clip, fs.far_clip);
+    }
+    if (u.water_alpha >= 0) {
+        glUniform1f(u.water_alpha, fs.water_alpha);
+    }
+    if (u.underwaterness >= 0) {
+        glUniform1f(u.underwaterness, fs.underwaterness);
+    }
+    if (u.sun_glare >= 0) {
+        glUniform1f(u.sun_glare, fs.sun_glare);
+    }
+    if (u.foggyness_sf >= 0) {
+        glUniform1f(u.foggyness_sf, fs.foggyness_sf);
+    }
+    if (u.heat_haze >= 0) {
+        glUniform1f(u.heat_haze, fs.heat_haze);
+    }
+    if (u.resolution >= 0) {
+        glUniform2f(u.resolution,
+                    static_cast<float>(fs.screen_w),
+                    static_cast<float>(fs.screen_h));
+    }
+    if (u.water_refraction >= 0) {
+        glUniform1f(u.water_refraction, (cfg.water_enabled && cfg.water_refraction) ? 1.0f : 0.0f);
+    }
+    if (u.wind_strength >= 0) {
+        glUniform1f(u.wind_strength, cfg.foliage_wind_enabled ? cfg.foliage_wind_strength : 0.0f);
+    }
+    if (u.proximity_bend >= 0) {
+        glUniform1f(u.proximity_bend,
+                    (cfg.foliage_wind_enabled && cfg.foliage_proximity_bend) ? 1.0f : 0.0f);
+    }
+    return true;
+}
+
 void ShaderManager::SetSharedUniforms(GLuint program,
                                       const FrameState& fs,
                                       const GraphicsConfig& cfg) {
