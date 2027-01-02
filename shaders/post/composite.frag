@@ -146,79 +146,107 @@ float CloudFbm(vec2 p, int octaves) {
 }
 
 // Live sky-only volumetric clouds for GraphicsThread when SceneDepth isn't attached.
-// Detects real sky pixels (day cyan/blue, golden sunset, or deep uniform night sky)
-// so clouds drift overhead without ever bleeding onto buildings, palms, cars, or HUD.
-float ComputeSkyMask(vec3 col, vec2 uv, vec3 fog_col, vec3 sky_top, vec3 sky_bot, float night_t, float golden_t) {
-    float horiz_fade = smoothstep(0.56, 0.72, uv.y);
+// Uses a strict color + 4-neighbor flatness sky test so clouds ONLY appear on smooth
+// open sky (never on buildings, trees, roads, HUD, or faint alpha-blended polygons).
+float RawSkyMatch(vec3 col, float night_t, float golden_t) {
+    // Daytime vibrant blue/cyan sky (San Andreas classic sky).
+    float blue_excess = col.b - col.r;
+    float is_blue_sky = smoothstep(0.16, 0.34, blue_excess) *
+                        smoothstep(0.38, 0.62, col.b) *
+                        (1.0 - night_t);
+
+    // Golden-hour dawn/sunset warm sky (high red/orange, low blue).
+    float warm_excess = col.r - col.b;
+    float is_sunset_sky = golden_t *
+                          smoothstep(0.12, 0.32, warm_excess) *
+                          smoothstep(0.42, 0.68, col.r);
+
+    return clamp(max(is_blue_sky, is_sunset_sky), 0.0, 1.0);
+}
+
+float ComputeSkyMask(vec3 col, vec2 uv, vec2 px, float night_t, float golden_t) {
+    // Never paint fake 2D clouds on deep night skies — avoids amplifying faint
+    // low-poly GTA:SA night sky/cloud quads or dark silhouettes into white wedges.
+    if (night_t > 0.85) {
+        return 0.0;
+    }
+
+    float horiz_fade = smoothstep(0.54, 0.72, uv.y);
     if (horiz_fade <= 0.001) {
         return 0.0;
     }
 
-    // Distance to live timecyc sky gradient colors (normalized safely).
-    float d_top = length(col - sky_top);
-    float d_bot = length(col - sky_bot);
-    float d_fog = length(col - fog_col);
-    float d_sky = min(min(d_top, d_bot), d_fog);
-    float match_timecyc = 1.0 - smoothstep(0.14, 0.36, d_sky);
+    float center_match = RawSkyMatch(col, night_t, golden_t);
+    if (center_match <= 0.01) {
+        return 0.0;
+    }
 
-    // Explicit daytime blue/cyan sky fallback (handles SA's vibrant cyan sky).
-    float is_blue_sky = smoothstep(0.12, 0.32, col.b - col.r) * smoothstep(0.30, 0.55, col.b);
-    // Explicit golden-hour sunset sky fallback.
-    float is_sunset_sky = golden_t * smoothstep(0.08, 0.28, col.r - col.b) * smoothstep(0.28, 0.55, col.r);
-    // Deep dark night sky fallback (avoiding HUD/building interiors by requiring very low luma).
-    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float is_night_sky = night_t * (1.0 - smoothstep(0.04, 0.14, luma)) * smoothstep(0.45, 0.68, uv.y);
+    // 4-neighbor local sky flatness test (radius = 2 px) so edges of trees, lamps,
+    // HUD icons, and faint geometric triangles are cleanly rejected.
+    vec2 step_uv = px * 2.5;
+    vec3 c_n = texture(u_scene_tex, clamp(uv + vec2(0.0, step_uv.y), 0.0, 1.0)).rgb;
+    vec3 c_s = texture(u_scene_tex, clamp(uv - vec2(0.0, step_uv.y), 0.0, 1.0)).rgb;
+    vec3 c_e = texture(u_scene_tex, clamp(uv + vec2(step_uv.x, 0.0), 0.0, 1.0)).rgb;
+    vec3 c_w = texture(u_scene_tex, clamp(uv - vec2(step_uv.x, 0.0), 0.0, 1.0)).rgb;
 
-    float sky_match = max(max(match_timecyc, is_blue_sky), max(is_sunset_sky, is_night_sky));
-    return clamp(sky_match * horiz_fade, 0.0, 1.0);
+    float max_diff = max(max(length(col - c_n), length(col - c_s)),
+                         max(length(col - c_e), length(col - c_w)));
+    float flat_sky = 1.0 - smoothstep(0.04, 0.14, max_diff);
+
+    float neighbor_match = min(min(RawSkyMatch(c_n, night_t, golden_t),
+                                   RawSkyMatch(c_s, night_t, golden_t)),
+                               min(RawSkyMatch(c_e, night_t, golden_t),
+                                   RawSkyMatch(c_w, night_t, golden_t)));
+
+    return clamp(min(center_match, neighbor_match) * flat_sky * horiz_fade * (1.0 - night_t), 0.0, 1.0);
 }
 
-vec4 EvalLiveVolumetricClouds(vec2 uv, vec3 sun_dir, vec3 sun_col, vec3 sky_top, vec3 sky_bot, float night_t, float golden_t) {
+vec4 EvalLiveVolumetricClouds(vec2 uv, vec3 sun_dir, vec3 sun_col, vec3 sky_top, float night_t, float golden_t) {
     // Project upper-hemisphere sky ray onto a curved cloud dome so clouds look 3D and deep.
     vec2 p = uv * 2.0 - 1.0;
-    float elev = max(uv.y - 0.28, 0.06);
+    float elev = max(uv.y - 0.34, 0.10);
     float inv_elev = 1.0 / elev;
-    vec2 dome_uv = vec2(p.x * inv_elev * 0.92, inv_elev * 0.62);
+    vec2 dome_uv = vec2(p.x * inv_elev * 0.85, inv_elev * 0.55);
 
+    // Wrap time & camera offset safely to preserve FP precision at late game hours.
+    float wrapped_t = mod(u_igfxTime, 3600.0);
     float wind = clamp(u_igfxWind, 0.10, 2.5);
-    float drift_t = u_igfxTime * (0.014 + wind * 0.012) + (u_igfxCamPos.x * 0.00025);
-    vec2 cloud_uv = dome_uv + vec2(drift_t, u_igfxCamPos.y * 0.00025 + drift_t * 0.35);
+    float drift_t = wrapped_t * (0.012 + wind * 0.010);
+    vec2 cam_off = mod(u_igfxCamPos.xy * 0.0002, 100.0);
+    vec2 cloud_uv = dome_uv + cam_off + vec2(drift_t, drift_t * 0.35);
 
     int octaves = clamp(u_cloud_steps / 4, 3, 6);
-    float base = CloudFbm(cloud_uv * 1.15, octaves);
-    float detail = CloudFbm(cloud_uv * 2.85 + vec2(drift_t * 0.45, -drift_t * 0.20), max(octaves - 2, 2));
-    float shape = mix(base, detail, 0.32);
+    float base = CloudFbm(cloud_uv * 1.10, octaves);
+    float detail = CloudFbm(cloud_uv * 2.65 + vec2(drift_t * 0.40, -drift_t * 0.18), max(octaves - 2, 2));
+    float shape = mix(base, detail, 0.30);
 
-    float coverage = mix(0.46, 0.38, clamp(wind * 0.35, 0.0, 1.0));
-    float density = smoothstep(coverage, 0.84, shape);
+    float coverage = mix(0.48, 0.40, clamp(wind * 0.35, 0.0, 1.0));
+    float density = smoothstep(coverage, 0.86, shape);
     if (density <= 0.002) {
         return vec4(0.0);
     }
 
     // Directional self-shadowing sample toward the sun for sculpted silver-lining edges.
     vec2 sun_off = normalize(vec2(sun_dir.x, max(sun_dir.y, 0.25))) * 0.14;
-    float light_sample = CloudFbm((cloud_uv + sun_off) * 1.15, max(octaves - 1, 2));
-    float shadow = clamp(1.0 - smoothstep(0.32, 0.82, light_sample) * 0.85, 0.22, 1.0);
-    float silver = pow(clamp(1.0 - density * 0.7, 0.0, 1.0), 2.0) * (1.0 - night_t * 0.85);
+    float light_sample = CloudFbm((cloud_uv + sun_off) * 1.10, max(octaves - 1, 2));
+    float shadow = clamp(1.0 - smoothstep(0.32, 0.82, light_sample) * 0.80, 0.28, 1.0);
+    float sv = clamp(1.0 - density * 0.7, 0.0, 1.0);
+    float silver = (sv * sv) * (1.0 - night_t * 0.85);
 
-    // Time-of-day cloud lighting (crisp white/slate day, amber-orange sunset, moody navy night).
-    vec3 lit_day = mix(vec3(0.95, 0.96, 1.00), sun_col * 1.15, 0.35);
-    vec3 shade_day = mix(vec3(0.48, 0.56, 0.68), sky_top * 0.78, 0.40);
-    vec3 lit_golden = vec3(1.18, 0.76, 0.44);
-    vec3 shade_golden = vec3(0.42, 0.30, 0.38);
-    vec3 lit_night = vec3(0.16, 0.22, 0.34);
-    vec3 shade_night = vec3(0.05, 0.07, 0.12);
+    // Time-of-day cloud lighting (crisp white/slate day, amber-orange sunset).
+    vec3 lit_day = mix(vec3(0.95, 0.96, 0.99), sun_col * 1.12, 0.30);
+    vec3 shade_day = mix(vec3(0.55, 0.64, 0.76), sky_top * 0.80, 0.40);
+    vec3 lit_golden = vec3(1.16, 0.78, 0.48);
+    vec3 shade_golden = vec3(0.46, 0.34, 0.42);
 
-    vec3 lit_col = mix(lit_day, lit_night, night_t);
-    lit_col = mix(lit_col, lit_golden, golden_t * 0.88);
-    vec3 shade_col = mix(shade_day, shade_night, night_t);
-    shade_col = mix(shade_col, shade_golden, golden_t * 0.80);
+    vec3 lit_col = mix(lit_day, lit_golden, golden_t * 0.85);
+    vec3 shade_col = mix(shade_day, shade_golden, golden_t * 0.80);
 
     vec3 cloud_col = mix(shade_col, lit_col, shadow);
-    cloud_col += mix(sun_col, lit_golden, golden_t) * (silver * 0.28);
+    cloud_col += mix(sun_col, lit_golden, golden_t) * (silver * 0.22);
 
-    float horizon_soft = smoothstep(0.56, 0.76, uv.y);
-    float alpha = clamp(density * mix(0.82, 0.58, night_t) * horizon_soft, 0.0, 0.88);
+    float horizon_soft = smoothstep(0.54, 0.74, uv.y);
+    float alpha = clamp(density * 0.78 * horizon_soft * (1.0 - night_t), 0.0, 0.82);
     return vec4(cloud_col, alpha);
 }
 
@@ -251,12 +279,17 @@ void main() {
         }
     }
 
-    // Compute smooth time-of-day factors from live CTimeCycle sun elevation (GTA: SA Z-up).
+    // Compute smooth time-of-day factors directly from GTA:SA's 24h game clock
+    // (avoids mistaking the moon vector for daytime sunlight inside CTimeCycle).
+    float game_hour = mod(u_igfxTime / 3600.0, 24.0);
     float sun_len = length(u_igfxSunDir);
-    float sun_elev = (sun_len > 0.01) ? (u_igfxSunDir.z / sun_len) : -0.2;
-    float night_t = 1.0 - smoothstep(-0.12, 0.14, sun_elev);
-    float g_dist = (sun_elev - 0.14) / 0.18;
-    float golden_t = exp(-(g_dist * g_dist));
+    // Night: ~20:30 - 05:30; Golden hour: ~05:30 - 07:30 and ~17:30 - 20:30.
+    float dusk_n = smoothstep(19.5, 21.0, game_hour);
+    float dawn_n = 1.0 - smoothstep(5.0, 6.5, game_hour);
+    float night_t = clamp(max(dusk_n, dawn_n), 0.0, 1.0);
+    float g_dawn = exp(-((game_hour - 6.5) * (game_hour - 6.5)) / 1.8);
+    float g_dusk = exp(-((game_hour - 18.8) * (game_hour - 18.8)) / 2.2);
+    float golden_t = clamp(max(g_dawn, g_dusk), 0.0, 1.0);
 
     if (u_has_clouds > 0.5) {
         vec4 clouds = texture(u_cloud_tex, v_uv);
@@ -264,9 +297,9 @@ void main() {
         color = mix(color, max(clouds.rgb, vec3(0.0)), clamp(clouds.a, 0.0, 1.0) * sky_mask);
     } else if (u_clouds_live > 0.5) {
         vec3 sun_n = (sun_len > 0.01) ? (u_igfxSunDir / sun_len) : vec3(0.4, 0.35, 0.84);
-        float sky_mask = ComputeSkyMask(color, v_uv, u_igfxFogColor, u_igfxSkyTop, u_igfxSkyBottom, night_t, golden_t);
+        float sky_mask = ComputeSkyMask(color, v_uv, u_texel_size, night_t, golden_t);
         if (sky_mask > 0.01) {
-            vec4 clouds = EvalLiveVolumetricClouds(v_uv, sun_n, u_igfxSunColor, u_igfxSkyTop, u_igfxSkyBottom, night_t, golden_t);
+            vec4 clouds = EvalLiveVolumetricClouds(v_uv, sun_n, u_igfxSunColor, u_igfxSkyTop, night_t, golden_t);
             color = mix(color, max(clouds.rgb, vec3(0.0)), clouds.a * sky_mask);
         }
     }
