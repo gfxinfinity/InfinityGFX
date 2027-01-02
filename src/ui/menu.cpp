@@ -270,7 +270,7 @@ void MenuUI::Render(GraphicsConfig& cfg,
         ImGuiCond_FirstUseEver);
 
     bool window_open = true;
-    if (ImGui::Begin("InfinityGFX v1.5 (arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("InfinityGFX v1.6 (arm64)", &window_open, ImGuiWindowFlags_NoCollapse)) {
         const float safe_ms = (std::isfinite(frame_ms) && frame_ms > 0.01f) ? frame_ms : 16.67f;
         const float fps = 1000.0f / safe_ms;
         ImGui::Text("FPS: %.1f (%.2f ms) | Preset: %s",
@@ -335,7 +335,7 @@ void MenuUI::Render(GraphicsConfig& cfg,
         }
 
         if (ImGui::CollapsingHeader("Sky & Clouds")) {
-            ImGui::Checkbox("Volumetric Clouds", &cfg.clouds_enabled);
+            ImGui::Checkbox("Volumetric Clouds (needs SceneDepth)", &cfg.clouds_enabled);
             ImGui::SliderFloat("Cloud Scale", &cfg.cloud_scale, 0.25f, 0.50f, "%.2f");
             static constexpr int kCloudSteps[3] = {8, 16, 24};
             static constexpr const char* kCloudLabels[3] = {"8", "16", "24"};

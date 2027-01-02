@@ -539,7 +539,8 @@ void PostProcess::RenderFromTexture(GLuint scene_color_tex,
         glUniform1f(cu.u_has_clouds, has_clouds ? 1.0f : 0.0f);
     }
     if (cu.u_clouds_live >= 0) {
-        glUniform1f(cu.u_clouds_live, cfg.clouds_enabled ? 1.0f : 0.0f);
+        // Screen-space 2D clouds disabled until SceneDepth is active on GraphicsThread.
+        glUniform1f(cu.u_clouds_live, 0.0f);
     }
     if (cu.u_cloud_steps >= 0) {
         glUniform1i(cu.u_cloud_steps, std::clamp(cfg.cloud_steps, 4, 24));

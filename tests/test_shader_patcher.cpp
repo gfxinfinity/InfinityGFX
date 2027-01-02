@@ -490,3 +490,47 @@ IGFX_TEST(WaterAndFoliageHooksAreIsolatedByShaderKind) {
     IGFX_EXPECT_TRUE(water_res.fs.find("uniform sampler2D u_igfxSceneDepthCopy;") != std::string::npos);
     IGFX_EXPECT_TRUE(water_res.fs.find("#define IGFX_HAS_OUT_TEX0 1") != std::string::npos);
 }
+
+IGFX_TEST(ClassifyDetailMapWorldNotVehicle) {
+    // Matches verified GTA:SA Android v2.10 detail-map world shader from crash dump,
+    // which reuses the `EnvMap` sampler name alongside `DetailTiling`.
+    const char* vs =
+        "#version 100\n"
+        "uniform mat4 ProjMatrix;\n"
+        "attribute vec3 Position;\n"
+        "attribute vec2 TexCoord0;\n"
+        "varying mediump vec2 Out_Tex0;\n"
+        "varying mediump float Out_FogAmt;\n"
+        "varying lowp vec4 Out_Color;\n"
+        "void main() {\n"
+        "    gl_Position = ProjMatrix * vec4(Position, 1.0);\n"
+        "    Out_Tex0 = TexCoord0;\n"
+        "    Out_FogAmt = 0.0;\n"
+        "    Out_Color = vec4(1.0);\n"
+        "}\n";
+    const char* fs =
+        "precision mediump float;\n"
+        "uniform sampler2D Diffuse;\n"
+        "uniform sampler2D EnvMap;\n"
+        "uniform float DetailTiling;\n"
+        "uniform lowp vec3 FogColor;\n"
+        "varying mediump vec2 Out_Tex0;\n"
+        "varying mediump float Out_FogAmt;\n"
+        "varying lowp vec4 Out_Color;\n"
+        "void main() {\n"
+        "    vec4 c = texture2D(Diffuse, Out_Tex0);\n"
+        "    c.rgb *= texture2D(EnvMap, Out_Tex0 * DetailTiling).rgb * 2.0;\n"
+        "    c.rgb = mix(c.rgb, FogColor, Out_FogAmt);\n"
+        "    gl_FragColor = c * Out_Color;\n"
+        "}\n";
+
+    igfx::PatchOptions opts;
+    opts.extra_fs_hook = "    // WORLD_LIGHT_HOOK";
+    opts.vehicle_fs_hook = "    // VEHICLE_FLAKE_HOOK";
+
+    const igfx::PatchResult res = igfx::PatchShaderSource(0, vs, fs, opts);
+    IGFX_EXPECT_TRUE(res.patched);
+    IGFX_EXPECT_EQ(static_cast<int>(res.kind), static_cast<int>(igfx::ShaderKind::World));
+    IGFX_EXPECT_TRUE(res.fs.find("VEHICLE_FLAKE_HOOK") == std::string::npos);
+    IGFX_EXPECT_TRUE(res.fs.find("WORLD_LIGHT_HOOK") != std::string::npos);
+}

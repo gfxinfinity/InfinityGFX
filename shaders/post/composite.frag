@@ -295,13 +295,6 @@ void main() {
         vec4 clouds = texture(u_cloud_tex, v_uv);
         float sky_mask = (u_has_depth > 0.5) ? smoothstep(0.998, 0.9998, raw_depth) : 1.0;
         color = mix(color, max(clouds.rgb, vec3(0.0)), clamp(clouds.a, 0.0, 1.0) * sky_mask);
-    } else if (u_clouds_live > 0.5) {
-        vec3 sun_n = (sun_len > 0.01) ? (u_igfxSunDir / sun_len) : vec3(0.4, 0.35, 0.84);
-        float sky_mask = ComputeSkyMask(color, v_uv, u_texel_size, night_t, golden_t);
-        if (sky_mask > 0.01) {
-            vec4 clouds = EvalLiveVolumetricClouds(v_uv, sun_n, u_igfxSunColor, u_igfxSkyTop, night_t, golden_t);
-            color = mix(color, max(clouds.rgb, vec3(0.0)), clouds.a * sky_mask);
-        }
     }
 
     if (u_has_godrays > 0.5) {

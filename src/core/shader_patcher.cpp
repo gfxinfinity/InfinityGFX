@@ -677,11 +677,15 @@ ShaderKind ClassifyShader(uint32_t rq_flags, const char* vs_src, const char* fs_
         return ShaderKind::Foliage;
     }
 
-    // 4. Vehicle (environment map / specular reflection)
+    // 4. Vehicle (environment map / specular reflection).
+    // Note: GTA:SA Android v2.10 reuses `EnvMap` on world detail-map shaders that also
+    // declare `DetailTiling`; exclude `DetailTiling` so world geometry never gets car paint.
+    const bool is_world_detail = ContainsRaw(vs_src, "DetailTiling") || ContainsRaw(fs_src, "DetailTiling");
     static constexpr const char* kVehicleHints[] = {
-        "EnvMap", "EnvMapCoef", "Reflect", "u_envMap", "EnvXform"
+        "EnvMapCoef", "Reflect", "u_envMap", "EnvXform", "Out_Refl"
     };
-    if (ContainsAny(vs_src, fs_src, kVehicleHints, sizeof(kVehicleHints) / sizeof(kVehicleHints[0]))) {
+    if (!is_world_detail &&
+        ContainsAny(vs_src, fs_src, kVehicleHints, sizeof(kVehicleHints) / sizeof(kVehicleHints[0]))) {
         return ShaderKind::Vehicle;
     }
 
